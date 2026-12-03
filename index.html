@@ -1,0 +1,1971 @@
+<title>Stack Miner</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: an arcade study game for a CSC 461 class
+   IDEA a circuit board you mine: memory chips are blocks, questions are ore, the call stack is a tower you build upward
+   PICTURE home: the Memory Tower of 14 stages stacked like activation records; stage: the pixel mining canvas
+   COLOUR PCB green ground, solder gold, silicon-grey chips, one ore colour per stage, heart red
+   TYPE Press Start 2P for display and buttons, VT323 for text and code
+   LAYOUT home: title, player card, full-width tower; stage: HUD bar, canvas, ore chips; questions in a centred panel that goes full screen on phones */
+:root{color-scheme:dark;--bg:#0b241b;--grid:#0f2d21;--pcb:#103626;--trace:#2c6b4c;--gold:#e5b247;--gold2:#a8792a;--gold3:#ffe08a;--chip:#262b33;--chip2:#3b434e;--ink:#f2efdc;--dim:#a9c2b2;--red:#ff4f5e;--ok:#63e68f;--panel:#0d1c16;--well:#07130e;--line:#2f5a45}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:21px/1.25 'VT323',ui-monospace,Consolas,monospace;overflow-x:clip;background-image:linear-gradient(var(--grid) 2px,transparent 2px),linear-gradient(90deg,var(--grid) 2px,transparent 2px);background-size:40px 40px}
+.px{font-family:'Press Start 2P',ui-monospace,monospace;letter-spacing:0}
+button{font:inherit;color:inherit;cursor:pointer}
+code{background:var(--well);padding:0 5px;color:var(--gold3)}
+b{color:var(--gold3);font-weight:normal}
+.wrap{max-width:1000px;margin:0 auto;padding-block:22px 48px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.btn{font-family:'Press Start 2P',monospace;font-size:13px;line-height:1.3;padding:12px 16px;background:var(--gold);color:#1d1503;border:0;box-shadow:inset -4px -4px 0 var(--gold2),inset 4px 4px 0 var(--gold3),0 4px 0 #000;min-height:44px}
+.btn:hover{filter:brightness(1.08)}
+.btn:active{transform:translateY(3px);box-shadow:inset -4px -4px 0 var(--gold2),inset 4px 4px 0 var(--gold3),0 1px 0 #000}
+.btn:focus-visible,.opt:focus-visible,.floor:focus-visible,.orechip:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.btn.ghost{background:var(--chip);color:var(--ink);box-shadow:inset -4px -4px 0 #151a20,inset 4px 4px 0 var(--chip2),0 4px 0 #000}
+.btn.red{background:var(--red);color:#210307;box-shadow:inset -4px -4px 0 #b02633,inset 4px 4px 0 #ff98a1,0 4px 0 #000}
+.btn[disabled]{opacity:.45;cursor:default}
+.screen[hidden]{display:none!important}
+/* home */
+.title{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 24px;margin-bottom:18px}
+.title h1{margin:0;font-size:clamp(26px,6vw,46px);line-height:1.05;color:var(--gold);text-shadow:4px 4px 0 #000}
+.title p{margin:6px 0 0;color:var(--dim);font-size:22px}
+.card{background:var(--panel);border:4px solid #000;box-shadow:inset 0 0 0 3px var(--line);padding:16px}
+.player{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center}
+.player canvas{width:96px;height:96px;image-rendering:pixelated;background:var(--well);border:3px solid #000;box-shadow:inset 0 0 0 2px var(--line)}
+.rank{font-size:15px;color:var(--gold);margin-bottom:6px}
+.lvline{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;color:var(--dim)}
+.xpbar{height:22px;background:var(--well);border:3px solid #000;margin:8px 0 4px;position:relative;overflow:hidden}
+.xpbar i{position:absolute;inset:0 auto 0 0;background:repeating-linear-gradient(90deg,var(--ok) 0 10px,#3fbf6b 10px 12px);transition:width .5s steps(12)}
+.small{font-size:19px;color:var(--dim)}
+.pbtns{display:flex;flex-direction:column;gap:10px}
+.picks{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.picks span{font-size:18px;padding:0 6px;border:2px solid var(--line);color:var(--dim);white-space:nowrap}
+.picks span.on{border-color:var(--gold);color:var(--gold3)}
+.tower{margin-top:22px;display:flex;flex-direction:column;gap:6px}
+.tower h2{margin:0 0 6px;font-size:15px;color:var(--gold)}
+.floor{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;width:100%;padding:12px 14px;background:var(--chip);border:3px solid #000;box-shadow:inset 6px 0 0 var(--c),inset -3px -3px 0 #151a20,inset 3px 3px 0 var(--chip2)}
+.floor:hover:not([disabled]){background:#2f3641}
+.floor[disabled]{opacity:.5;cursor:not-allowed}
+.floor.next{animation:pulse 1.2s steps(2) infinite}
+@keyframes pulse{50%{box-shadow:inset 6px 0 0 var(--c),inset -3px -3px 0 #151a20,inset 3px 3px 0 var(--chip2),0 0 0 3px var(--c)}}
+.addr{font-family:'Press Start 2P';font-size:13px;color:var(--dim)}
+.fname{font-family:'Press Start 2P';font-size:14px;color:var(--c);line-height:1.4}
+.ftopic{color:var(--ink);font-size:21px}
+.fright{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:18px;color:var(--dim);white-space:nowrap}
+.stars svg{width:20px;height:20px;margin-left:2px}
+.base{margin-top:6px;padding:10px 14px;background:#06120d;border:3px solid #000;color:var(--dim);font-family:'Press Start 2P';font-size:13px;text-align:center}
+.foot{margin-top:18px;color:var(--dim);font-size:19px}
+/* stage */
+.hud{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:12px}
+.hud .sname{font-family:'Press Start 2P';font-size:14px;color:var(--c);flex:1 1 220px;line-height:1.4}
+.hud .sname small{display:block;font-family:'VT323';font-size:20px;color:var(--dim)}
+.hearts{display:flex;gap:4px}
+.hearts svg{width:28px;height:24px}
+.chipstat{font-family:'Press Start 2P';font-size:13px;padding:8px 10px;background:var(--well);border:3px solid #000;white-space:nowrap}
+.combo{color:var(--gold3)}
+#stagebox{display:flex;justify-content:center;background:#0a2219;border:4px solid #000;box-shadow:0 0 0 3px var(--line)}
+#cv{display:block;image-rendering:pixelated;cursor:pointer;touch-action:manipulation}
+.ores{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.orechip{font-family:'Press Start 2P';font-size:13px;padding:10px 10px;min-height:44px;background:var(--chip);border:3px solid #000;box-shadow:inset 0 -4px 0 var(--c);color:var(--ink)}
+.orechip.cracked{box-shadow:inset 0 -4px 0 var(--red);color:#ffb3ba}
+.orechip.mined{opacity:.4;box-shadow:none;cursor:default}
+.hint{margin-top:10px;color:var(--dim);font-size:19px}
+/* overlays */
+.ov{position:fixed;inset:0;background:rgba(2,10,6,.82);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.ov[hidden]{display:none}
+.panel{width:min(880px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);border:4px solid #000;box-shadow:inset 0 0 0 3px var(--c,var(--gold)),0 8px 0 #000;padding:20px}
+.panel h3{margin:0 0 12px;font-family:'Press Start 2P';font-size:16px;color:var(--c,var(--gold));line-height:1.5}
+.qhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;margin-bottom:10px}
+.tag{font-family:'Press Start 2P';font-size:13px;color:var(--c);line-height:1.5}
+.src{font-size:18px;color:var(--dim)}
+.qtext{font-size:23px;margin:6px 0 12px}
+.codebox{overflow-x:auto;background:var(--well);border:3px solid #000;margin:0 0 14px}
+pre.code{margin:0;padding:10px 0;font:21px/1.2 'VT323',ui-monospace,monospace;white-space:pre;tab-size:2}
+pre.code span{display:block;padding:0 12px 0 0}
+pre.code span i{display:inline-block;width:2.6em;text-align:right;margin-right:12px;color:#4f7a63;font-style:normal;user-select:none}
+pre.code span.hl{background:#4a3a0f;box-shadow:inset 4px 0 0 var(--gold)}
+.opts{display:grid;gap:8px}
+.opt{text-align:left;padding:12px 14px;background:var(--chip);border:3px solid #000;box-shadow:inset -3px -3px 0 #151a20,inset 3px 3px 0 var(--chip2);font-size:21px;display:flex;gap:12px;align-items:flex-start}
+.opt .k{font-family:'Press Start 2P';font-size:13px;color:var(--gold);padding-top:4px}
+.opt.sel{background:#3c3315;box-shadow:inset 0 0 0 3px var(--gold)}
+.opt.right{background:#14402a;box-shadow:inset 0 0 0 3px var(--ok)}
+.opt.wrong{background:#4a1820;box-shadow:inset 0 0 0 3px var(--red)}
+.outrow{display:grid;grid-template-columns:minmax(120px,240px) minmax(0,1fr);gap:8px 12px;align-items:center;margin-bottom:8px}
+.outrow label{color:var(--dim)}
+input.in,select.in{font:22px 'VT323',monospace;color:var(--ink);background:var(--well);border:3px solid var(--line);padding:6px 10px;width:100%;min-height:44px}
+input.in:focus,select.in:focus{outline:none;border-color:var(--gold)}
+.in.good{border-color:var(--ok)}
+.in.badv{border-color:var(--red)}
+.exp{color:var(--ok);font-size:19px}
+.exp.no{color:#ffb3ba}
+.stack{display:flex;flex-direction:column;gap:6px}
+.frame{display:grid;grid-template-columns:150px repeat(auto-fit,minmax(110px,1fr));gap:8px;align-items:end;padding:10px;background:var(--chip);border:3px solid #000;box-shadow:inset 6px 0 0 var(--c)}
+.frame.fixed{opacity:.75;box-shadow:inset 6px 0 0 var(--chip2)}
+.frame .who{font-family:'Press Start 2P';font-size:13px;line-height:1.5;align-self:center}
+.frame .who small{display:block;font-family:'VT323';font-size:19px;color:var(--dim)}
+.cell label{display:block;font-size:18px;color:var(--dim)}
+.cell .fixv{font-size:22px;padding:6px 0}
+.fb{margin-top:14px;padding:12px 14px;border:3px solid #000;background:var(--well)}
+.fb.good{box-shadow:inset 6px 0 0 var(--ok)}
+.fb.bad{box-shadow:inset 6px 0 0 var(--red)}
+.fb .big{font-family:'Press Start 2P';font-size:14px;line-height:1.5;margin-bottom:6px}
+.fb.good .big{color:var(--ok)}
+.fb.bad .big{color:var(--red)}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}
+.warn{color:#ffb3ba;font-size:19px}
+/* trace viewer */
+.tv{margin-top:14px;border:3px solid #000;background:#091711;padding:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.tabs button{font-size:19px;padding:6px 10px;background:var(--chip);border:2px solid #000;min-height:40px}
+.tabs button.on{background:var(--gold);color:#1d1503}
+.tvgrid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px}
+.mem{display:flex;flex-direction:column;gap:6px}
+.mem .lab,.con .lab{font-family:'Press Start 2P';font-size:13px;color:var(--dim);margin-bottom:2px}
+.fr{background:var(--chip);border:3px solid #000;box-shadow:inset 5px 0 0 var(--c)}
+.fr.top{box-shadow:inset 5px 0 0 var(--gold),0 0 0 2px var(--gold)}
+.fr .ft{font-size:19px;padding:2px 8px;background:#1b2027;color:var(--gold3)}
+.fr .vr{display:flex;justify-content:space-between;gap:10px;padding:1px 8px;font-size:20px}
+.fr .vr span:last-child{color:var(--ink);text-align:right;overflow-wrap:anywhere}
+.fr .vr.ch{background:#4a3a0f}
+.fr .vr.ch span:last-child{color:var(--gold3)}
+.note{margin:10px 0 6px;font-size:21px;min-height:2.5em}
+.note b{color:var(--gold)}
+.con{background:#000;border:3px solid #1b2a22;padding:6px 10px;margin-top:8px;font-size:21px;color:var(--ok);min-height:44px}
+.con div.new{color:#fff}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctrl .btn{padding:10px 12px}
+.brief li{margin-bottom:8px}
+.brief ul{padding-left:22px;margin:0 0 14px}
+.bigstars{display:flex;gap:10px;justify-content:center;margin:8px 0 14px}
+.bigstars svg{width:56px;height:56px}
+.tally{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;font-size:22px;max-width:420px;margin:0 auto}
+.tally span:nth-child(even){text-align:right;color:var(--gold3);white-space:nowrap}
+.center{text-align:center}
+.seg{font-family:'Press Start 2P';color:var(--red);font-size:clamp(16px,4vw,24px);line-height:1.5;text-align:center;margin:8px 0}
+#lvup .panel{text-align:center;--c:var(--ok)}
+#lvup canvas{width:112px;height:112px;image-rendering:pixelated;margin:6px auto;display:block}
+@media(max-width:700px){.tvgrid{grid-template-columns:minmax(0,1fr)}.player{grid-template-columns:auto minmax(0,1fr)}.pbtns{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.frame{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}.frame .who{grid-column:1/-1}}
+@media(max-width:560px){.ov{padding:0}.panel{max-height:100vh;height:100%;border-width:0}.outrow{grid-template-columns:minmax(0,1fr)}.floor{grid-template-columns:minmax(0,1fr) auto}.addr{grid-column:1/-1}.player canvas{width:72px;height:72px}}
+@media(prefers-reduced-motion:reduce){.floor.next{animation:none}.xpbar i{transition:none}}
+</style>
+
+<div id="home" class="screen">
+  <div class="wrap">
+    <div class="title">
+      <div>
+        <h1 class="px">STACK MINER</h1>
+        <p>CSC 461 · Module 7: procedures, parameter passing and runtime environments</p>
+      </div>
+    </div>
+    <div class="card player">
+      <canvas id="pbot" width="16" height="16" aria-label="Your miner bot"></canvas>
+      <div>
+        <div class="rank px" id="prank">Lv 1 · Null Pointer</div>
+        <div class="xpbar"><i id="pxp" style="width:0%"></i></div>
+        <div class="lvline"><span id="pxpt">0 / 80 XP</span><span id="pstats"></span></div>
+        <div class="picks" id="ppicks"></div>
+      </div>
+      <div class="pbtns">
+        <button class="btn ghost" id="bsound">Sound: on</button>
+        <button class="btn ghost" id="ball">Unlock all</button>
+        <button class="btn ghost" id="breset">Reset</button>
+      </div>
+    </div>
+    <div class="tower" id="tower"></div>
+    <p class="foot">Each stage is a memory chunk of about 10 minutes. Mine every glowing ore by answering it. A wrong answer costs a heart and shows the full trace; lose every heart and the chunk segfaults, so you retry it. Stars come from hearts kept. Progress saves in this browser.</p>
+  </div>
+</div>
+
+<div id="mine" class="screen" hidden>
+  <div class="wrap">
+    <div class="hud">
+      <button class="btn ghost" id="bexit">Tower</button>
+      <div class="sname" id="hname"></div>
+      <div class="hearts" id="hhearts"></div>
+      <span class="chipstat" id="hores"></span>
+      <span class="chipstat combo" id="hcombo"></span>
+      <span class="chipstat" id="hxp"></span>
+      <button class="btn ghost" id="bbrief">Data sheet</button>
+    </div>
+    <div id="stagebox"><canvas id="cv" aria-label="Memory chunk. Glowing ore blocks are questions."></canvas></div>
+    <div class="ores" id="ores"></div>
+    <p class="hint">Click a glowing ore (on the board or a button above) to answer its question. The grey chips are junk data you can smash for fun.</p>
+  </div>
+</div>
+
+<div class="ov" id="qov" hidden><div class="panel" id="qp" role="dialog" aria-modal="true"></div></div>
+<div class="ov" id="pov" hidden><div class="panel" id="pp" role="dialog" aria-modal="true"></div></div>
+<div class="ov" id="lvup" hidden><div class="panel" id="lp" role="dialog" aria-modal="true"></div></div>
+
+<script>
+/* ===================== CONTENT: Module 7 ===================== */
+window.SM_DATA = (() => {
+const M4 = ['by value', 'by reference', 'by value-result', 'by name'];
+const four = a => M4.map((m, i) => [m, a[i]]);
+
+/* trace engine (shared by game + tests) */
+function findLine(L, sel) {
+  if (sel == null) return -1;
+  let n = 1; const m = /@(\d+)$/.exec(sel);
+  if (m) { n = +m[1]; sel = sel.slice(0, m.index); }
+  else { const i = L.findIndex(l => l.trim() === sel); if (i >= 0) return i; }
+  let c = 0;
+  for (let i = 0; i < L.length; i++) if (L[i].includes(sel) && ++c === n) return i;
+  return -1;
+}
+function sim(code, steps) {
+  const L = code.split('\n'); let fr = []; const out = []; const res = [];
+  for (const [sel, note, ops] of steps) {
+    const ch = new Set(); let newOut = false;
+    for (const k in ops) {
+      const v = ops[k];
+      if (k === 'push') [].concat(v).forEach(s => { const i = s.indexOf(':'); fr.push({ id: s.slice(0, i), title: s.slice(i + 1), vars: [] }); });
+      else if (k === 'pop') [].concat(v).forEach(id => { fr = fr.filter(f => f.id !== id); });
+      else if (k === 'out') { out.push(v); newOut = true; }
+      else {
+        const i = k.indexOf('.'), id = k.slice(0, i), nm = k.slice(i + 1);
+        const f = fr.find(f => f.id === id);
+        if (!f) throw new Error('no frame ' + id + ' for ' + k);
+        const e = f.vars.find(e => e[0] === nm);
+        if (e) e[1] = v; else f.vars.push([nm, v]);
+        ch.add(id + '.' + nm);
+      }
+    }
+    res.push({ line: findLine(L, sel), sel, note, fr: JSON.parse(JSON.stringify(fr)), out: out.slice(), ch: [...ch], newOut });
+  }
+  return res;
+}
+
+const S = [];
+
+/* ---------- 0 Boot Sector ---------- */
+S.push({ id: 'boot', name: 'Boot Sector', topic: 'Subprogram basics', color: '#5fd3ff',
+brief: [
+  'A **subprogram** has a single entry point, only one subprogram is executing at a time, and control always returns to the caller.',
+  '**Definition**: the code that says what it does. **Call**: a request to run it. **Header**: the first line (name, parameters, return type).',
+  '**Formal parameters** are the names in the definition. **Actual arguments** are the values or expressions written at the call.',
+  'An **activation** is one execution of the definition. A call goes: caller evaluates arguments, callee receives the bindings, the body runs, then control (and a value, if any) returns.'
+],
+qs: [
+ { t: 'mc', src: 'Slides', q: 'Which are the **formal parameters**?', code:
+`int add(int a, int b) {
+  return a + b;
+}
+int result = add(4, 7);`,
+   c: ['`a` and `b`', '`4` and `7`', '`result`', '`add` and `result`'],
+   ex: 'Formal parameters are the names declared in the definition (a, b). The values 4 and 7 are the actual arguments supplied at the call.' },
+ { t: 'mc', src: 'Practice Sheet Q10', q: '`int area(int w, int h) {...}` is called as `area(len + 1, 4)`. What are the **actual arguments**?',
+   c: ['`len + 1` and `4`', '`w` and `h`', '`len` and `4`', '`area` and `len`'],
+   ex: 'Actual arguments are what the caller writes at the call, including whole expressions like len + 1. w and h are the formal parameters.' },
+ { t: 'mc', src: 'Slides', q: 'Which statement is **not** a general characteristic of subprograms?',
+   c: ['A subprogram can have several entry points the caller chooses between', 'Each subprogram has a single entry point', 'Only one subprogram is in execution at any given time', 'Control returns to the caller when the subprogram terminates'],
+   ex: 'Subprograms have exactly one entry point. The other three are the three general characteristics from the slides.' },
+ { t: 'mc', src: 'Slides', q: 'What is the **subprogram header**?',
+   c: ['The first line: name, parameters and return type', 'The statements that run when it is called', 'A request to run the subprogram', 'The memory allocated for its locals'],
+   ex: 'The header is the first line of the definition. The body is the code, the call is the request, and the memory for one call is its activation record.' },
+ { t: 'mc', src: 'Slides', q: 'What is an **activation**?',
+   c: ['One execution of a subprogram definition', 'The header line of a subprogram', 'A prototype in a header file', 'The code segment that holds the body'],
+   ex: 'A definition describes code; an activation is one execution of it. Recursion can create several activations of one definition at the same time.' },
+ { t: 'mc', src: 'Slides', q: 'During a subprogram call, which step happens **first**?',
+   c: ['The caller evaluates the arguments', 'The callee receives the parameter bindings', 'The subprogram body runs', 'Control returns with a value'],
+   ex: 'Order: (1) caller evaluates arguments, (2) callee receives bindings, (3) body executes, (4) control and any value return. Nested calls return in last-in, first-out order.' },
+ { t: 'out', src: 'Slides', q: 'What does this print?', code:
+`int twice(int x) {
+  return 2 * x;
+}
+int main(void) {
+  int a = twice(3) + 1;
+  printf("%d\\n", a);
+  return 0;
+}`, a: '7',
+   ex: 'twice(3) is a function call inside an expression. It returns 6, then + 1 gives 7.',
+   tr: [
+    ['int a = twice(3) + 1;', 'main starts evaluating the expression and hits the call twice(3).', { push: 'm:main', 'm.a': '?' }],
+    ['int twice(int x) {', 'Control jumps to twice. Formal x is bound to the actual argument 3.', { push: 't:twice', 't.x': 3 }],
+    ['return 2 * x;', 'Return 6. twice\'s activation ends and control goes back to the caller.', { 't.returns': 6 }],
+    ['int a = twice(3) + 1;', 'Back in main: 6 + 1 = 7.', { pop: 't', 'm.a': 7 }],
+    ['printf("%d\\n", a);', '', { out: '7' }]
+   ] }
+]});
+
+/* ---------- 1 Argument Bus ---------- */
+S.push({ id: 'args', name: 'Argument Bus', topic: 'Positional, keyword and default arguments', color: '#7dffb0',
+brief: [
+  '**Positional** arguments match parameters by order. **Keyword (named)** arguments match by name, in any order.',
+  'In Python, **positional arguments must come before keyword arguments**, otherwise it is a SyntaxError.',
+  'A parameter with a **default value** can be left out of the call; the default is used.',
+  'Giving the same parameter twice (once by position, once by name) is a **TypeError: multiple values**.',
+  '**C** uses positional arguments only.'
+],
+qs: [
+ { t: 'out', src: 'Slides', q: 'What does `total(2, nums)` return?', code:
+`def total(length, values, scale=1):
+    return sum(values[:length]) * scale
+
+nums = [2, 4, 6]`, a: '6', ex: 'values[:2] is [2, 4], sum 6, scale defaults to 1.' },
+ { t: 'out', src: 'Slides', q: 'Same function. What does `total(values=nums, length=3)` return?', code:
+`def total(length, values, scale=1):
+    return sum(values[:length]) * scale
+
+nums = [2, 4, 6]`, a: '12', ex: 'Keyword arguments can come in any order: length = 3, values = nums, so 2 + 4 + 6 = 12, times the default scale 1.' },
+ { t: 'out', src: 'Practice Sheet Q11', q: 'What does `ship(3, "A")` return?', code:
+`def ship(weight, zone, express=False, fee=5):
+    cost = weight * 2 + fee
+    if express:
+        cost *= 2
+    return f"{zone}:{cost}"`, a: 'A:11', ex: '3 * 2 + 5 = 11. express and fee use their defaults.' },
+ { t: 'out', src: 'Practice Sheet Q11', q: 'What does `ship(3, "B", fee=1)` return?', code:
+`def ship(weight, zone, express=False, fee=5):
+    cost = weight * 2 + fee
+    if express:
+        cost *= 2
+    return f"{zone}:{cost}"`, a: 'B:7', ex: 'fee is given by keyword: 3 * 2 + 1 = 7. express keeps its default False.' },
+ { t: 'out', src: 'Practice Sheet Q11', q: 'What does `ship(zone="C", weight=2, express=True)` return?', code:
+`def ship(weight, zone, express=False, fee=5):
+    cost = weight * 2 + fee
+    if express:
+        cost *= 2
+    return f"{zone}:{cost}"`, a: 'C:18', ex: 'All keywords, any order. 2 * 2 + 5 = 9, express doubles it to 18.' },
+ { t: 'out', src: 'Practice Sheet Q11', q: 'What does `ship(1, "D", True, 0)` return?', code:
+`def ship(weight, zone, express=False, fee=5):
+    cost = weight * 2 + fee
+    if express:
+        cost *= 2
+    return f"{zone}:{cost}"`, a: 'D:4', ex: 'All positional: weight 1, zone D, express True, fee 0. 1 * 2 + 0 = 2, doubled to 4.' },
+ { t: 'mc', src: 'Practice Sheet Q11', q: 'Same `ship` function. What happens with `ship(zone="E", 4)`?',
+   c: ['SyntaxError: positional argument follows keyword argument', 'TypeError: multiple values for argument', 'It returns E:13', 'It returns E:8'],
+   ex: 'In Python a positional argument may not come after a keyword argument. The code never runs.' },
+ { t: 'mc', src: 'Practice Sheet Q11', q: 'Same `ship` function. What happens with `ship(2, "F", weight=3)`?',
+   c: ['TypeError: multiple values for argument \'weight\'', 'SyntaxError: positional argument follows keyword argument', 'It returns F:11', 'It returns F:9'],
+   ex: '2 already fills weight by position, and weight=3 tries to fill it again by name. That is a TypeError at call time.' },
+ { t: 'mc', src: 'Slides', q: 'Which of these languages uses **only positional** arguments in calls?',
+   c: ['C', 'Python', 'Ada', 'Kotlin'],
+   ex: 'C matches arguments purely by order. Python, Ada and Kotlin also allow named arguments.' }
+]});
+
+/* ---------- 2 Side-Effect Caves ---------- */
+S.push({ id: 'side', name: 'Side-Effect Caves', topic: 'Procedures vs functions', color: '#ffd34d',
+brief: [
+  'A **procedure** performs an action, usually returns nothing and is called as a **statement**: `print_report();`',
+  'A **function** computes and returns a value and can be used in an **expression**: `total = add(a, b);`',
+  'A **pure** function has no side effects: no changes to outside state and no I/O. Its result depends only on its inputs.',
+  'C, C++, Java and Python functions can both return values and cause side effects. Ada: procedure / function. Fortran: subroutine / function. C/Java: void vs non-void.',
+  '**Static** locals: fast, fixed address, but no recursion. **Stack-dynamic** locals: a new AR per call, supports recursion, but costs allocation and indirect access.'
+],
+qs: [
+ { t: 'mc', src: 'Slides', q: 'Is `next_id` a **pure** function?', code:
+`int counter = 0;
+int next_id(void) {
+  counter++;
+  return counter;
+}`, c: ['No, it changes nonlocal state (a side effect)', 'Yes, it returns an int', 'Yes, it takes no parameters', 'No, because it has no parameters'],
+   ex: 'It returns a value and also changes the global counter. Changing outside state is a side effect, so it is not pure.' },
+ { t: 'out', src: 'New', q: 'Using `next_id` from before, what does this print?', code:
+`int counter = 0;
+int next_id(void) {
+  counter++;
+  return counter;
+}
+int main(void) {
+  int a = next_id();
+  int b = next_id();
+  printf("%d %d %d", a, b, counter);
+}`, a: '1 2 2', ex: 'Each call bumps counter first. a = 1, b = 2, and counter ends at 2. Same call, different result: that is the side effect showing.',
+   tr: [
+    ['int counter = 0;', '', { push: 'm:globals + main', 'm.counter': 0 }],
+    ['int a = next_id();', 'First call.', { push: 'n:next_id' }],
+    ['counter++;', 'Side effect: a global changes.', { 'm.counter': 1 }],
+    ['return counter;', '', { 'n.returns': 1 }],
+    ['int a = next_id();', '', { pop: 'n', 'm.a': 1 }],
+    ['int b = next_id();', 'Second call, same arguments (none).', { push: 'n:next_id' }],
+    ['counter++;', '', { 'm.counter': 2 }],
+    ['return counter;', 'Different result from an identical call.', { 'n.returns': 2 }],
+    ['int b = next_id();', '', { pop: 'n', 'm.b': 2 }],
+    ['printf("%d %d %d", a, b, counter);', '', { out: '1 2 2' }]
+   ] },
+ { t: 'mc', src: 'Slides', q: 'How do **Ada** and **Fortran** name their procedure-like subprograms?',
+   c: ['Ada: procedure, Fortran: subroutine', 'Ada: subroutine, Fortran: procedure', 'Both: void function', 'Ada: function, Fortran: method'],
+   ex: 'Ada has procedure and function; Fortran has subroutine and function. C and Java use void vs non-void.' },
+ { t: 'mc', src: 'Slides', q: 'Fill in: a procedure call is normally a ____; a function call may appear inside an ____.',
+   c: ['statement; expression', 'expression; statement', 'header; body', 'declaration; prototype'],
+   ex: 'print_report(); stands alone as a statement. add(a, b) can sit inside total = add(a, b);' },
+ { t: 'mc', src: 'Slides', q: '`void show(int n) { printf("%d\\n", n); }` is best described as:',
+   c: ['A procedure-like subprogram that acts through a side effect (output)', 'A pure function', 'A function used in expressions', 'A procedure with an OUT parameter'],
+   ex: 'It returns nothing and exists to print, which is I/O, so it is a side effect.' },
+ { t: 'mc', src: 'Slides', q: 'Which is one of the **design issues** for subprograms?',
+   c: ['Can subprograms be overloaded?', 'How many lines may the body have?', 'Must parameter names be lowercase?', 'Should every subprogram print a result?'],
+   ex: 'The eight issues: passing methods, type checking of parameters, static vs dynamic locals, the referencing environment of subprograms passed as parameters, type checking those, overloading, generics, separate compilation.' },
+ { t: 'mc', src: 'Slides', q: 'What does the C prototype `int maximum(int a, int b);` give a caller?',
+   c: ['The interface (name, parameter types, result type) before the definition is seen', 'The body of the function', 'A new activation record', 'A default value for a and b'],
+   ex: 'A declaration (prototype) separates the specification from the implementation, which may even live in another file (math_ops.h vs math_ops.c).' },
+ { t: 'mc', src: 'Practice Sheet Q10', q: 'A **disadvantage** of **static** local variables:',
+   c: ['No recursion: a second activation cannot have its own locals', 'Slow, indirect access', 'Allocation cost on every call', 'Values are lost between calls'],
+   ex: 'Static locals have one fixed address, which is fast and keeps values between calls, but recursion would overwrite them.' },
+ { t: 'mc', src: 'Practice Sheet Q10', q: 'A **disadvantage** of **stack-dynamic** local variables:',
+   c: ['Allocation time and indirect access cost on every call', 'Recursion is impossible', 'Storage is held for the whole run', 'Every local has a fixed address'],
+   ex: 'Stack-dynamic locals support recursion and reuse memory after return, but pay for allocation and indirect access.' }
+]});
+
+/* ---------- 3 Mode Gates ---------- */
+const ADA = `procedure Update(A : in Integer;
+                 B : out Integer;
+                 C : in out Integer) is
+begin
+   A := A + 1;   -- line 1
+   B := C * 2;   -- line 2
+   C := C + B;   -- line 3
+end Update;`;
+S.push({ id: 'modes', name: 'Mode Gates', topic: 'IN, OUT and IN OUT parameter modes', color: '#ff9f43',
+brief: [
+  '**IN**: caller to callee. The subprogram can read it but **cannot assign** it.',
+  '**OUT**: callee to caller. It **cannot be read before** it has been assigned.',
+  '**IN OUT**: both directions. It can be read and modified.',
+  'Typical mechanism: in = **value**, out = **result**, in out = **value-result** (or reference). Ada in out scalars use value-result.'
+],
+qs: [
+ { t: 'mc', src: 'Slides', q: 'Which mode only sends a value **back** to the caller?', c: ['OUT', 'IN', 'IN OUT', 'BY NAME'], ex: 'OUT carries a value from callee to caller. IN goes the other way; IN OUT goes both ways.' },
+ { t: 'mc', src: 'Slides', q: 'What is the restriction on an **IN** parameter?', c: ['It cannot be assigned a new value', 'It cannot be read', 'It cannot be read before it is assigned', 'It must be an array'], ex: 'IN parameters are read-only inside the subprogram.' },
+ { t: 'mc', src: 'Slides', q: 'What is the restriction on an **OUT** parameter?', c: ['It cannot be read before a value has been assigned', 'It cannot be assigned', 'It must be a constant', 'It must be copied in at the call'], ex: 'An OUT parameter starts with no value from the caller, so reading it first is meaningless.' },
+ { t: 'mc', src: 'Practice Sheet Q12', q: 'Which line is **illegal**?', code: ADA,
+   c: ['Line 1: A is in, so it cannot be assigned', 'Line 2: B is out, so it cannot be assigned', 'Line 3: B is out, so it cannot be read', 'None of them'],
+   ex: 'A is an in parameter, so A := A + 1 is illegal. Line 3 reads B, which is fine because line 2 already assigned it.' },
+ { t: 'mc', src: 'Practice Sheet Q12', q: 'Why is line 3 `C := C + B` legal?', code: ADA,
+   c: ['B was assigned on line 2 before being read, and C is in out (read and write)', 'Out parameters can always be read', 'C is in, so reading it is fine and writing is ignored', 'Ada does not check modes'],
+   ex: 'An out parameter can be read once it has been assigned. C is in out, so it may be both read and modified.' },
+ { t: 'out', src: 'Practice Sheet Q12', q: 'Remove line 1. With `X = 1` and `Z = 3`, what are X, Y and Z after `Update(X, Y, Z)`?', code: ADA,
+   lines: [['X', '1'], ['Y', '6'], ['Z', '9']],
+   ex: 'B := 3 * 2 = 6, then C := 3 + 6 = 9. On return, out and in out values copy back: Y = 6, Z = 9. X is in, so it stays 1.',
+   tr: [
+    ['procedure Update', 'Call Update(X, Y, Z). A gets a copy of X (in). B starts empty (out). C gets a copy of Z (in out).', { push: ['m:caller', 'u:Update'], 'm.X': 1, 'm.Y': '?', 'm.Z': 3, 'u.A': 1, 'u.B': '?', 'u.C': 3 }],
+    ['B := C * 2;', 'Line 1 is removed. B = 3 * 2.', { 'u.B': 6 }],
+    ['C := C + B;', 'Legal: B was already assigned. C = 3 + 6.', { 'u.C': 9 }],
+    ['end Update;', 'Return: out and in out copy back to the caller. A (in) does not.', { 'm.Y': 6, 'm.Z': 9, pop: 'u' }]
+   ] },
+ { t: 'mc', src: 'Practice Sheet Q12', q: 'Which mechanism typically implements each mode?',
+   c: ['in = value, out = result, in out = value-result (or reference)', 'in = reference, out = value, in out = name', 'in = name, out = reference, in out = value', 'in = result, out = value, in out = name'],
+   ex: 'Copy in for in, copy out for out, copy in and out (or an alias) for in out.' },
+ { t: 'mc', src: 'Practice Sheet Q16', q: 'Ada\'s **in out** mode for a scalar is implemented by:', c: ['Pass by value-result', 'Pass by name', 'Pass by result only', 'Pass by value only'], ex: 'Ada copies a scalar in at the call and back out at return: value-result.' }
+]});
+
+/* ---------- 4 Copy Mines ---------- */
+S.push({ id: 'copy', name: 'Copy Mines', topic: 'Pass by value and pass by reference', color: '#ff6b9d',
+brief: [
+  '**Pass by value** (copy in): the formal gets a copy. Changes inside never reach the caller. C and Java use it; C++ by default.',
+  '**Pass by reference**: the formal is an **alias** for the caller\'s variable. Every assignment hits the caller immediately. C++ `int &x`, Pascal `var`.',
+  'Reference avoids copying big objects and allows in-place updates, but **aliasing** (two names, one cell) makes code harder to reason about.',
+  'An expression like `j + k` has no memory location, so it **cannot** be passed by reference.'
+],
+qs: [
+ { t: 'out', src: 'Slides', q: 'Pass by value. What are the two printed values?', code:
+`void change(int x) {
+  x = 99;
+  printf("inside: %d\\n", x);
+}
+int main(void) {
+  int a = 5;
+  change(a);
+  printf("outside: %d\\n", a);
+}`, lines: [['inside:', '99'], ['outside:', '5']],
+   ex: 'x is a separate local copy. x = 99 changes only the copy, so a is still 5.',
+   tr: [
+    ['int a = 5;', 'main starts.', { push: 'm:main', 'm.a': 5 }],
+    ['change(a);', 'By value: x gets a copy of a.', { push: 'c:change', 'c.x': 5 }],
+    ['x = 99;', 'Only the copy changes.', { 'c.x': 99 }],
+    ['printf("inside', '', { out: 'inside: 99' }],
+    ['printf("outside', 'change returns and its frame (with x) is popped. a was never touched.', { pop: 'c', out: 'outside: 5' }]
+   ] },
+ { t: 'out', src: 'Slides', q: 'Pass by reference. What prints?', code:
+`void increment(int &x) {
+  x = x + 1;
+}
+int main() {
+  int a = 5;
+  increment(a);
+  cout << a;
+}`, a: '6', ex: 'x is an alias for a during the call, so x = x + 1 updates a directly.',
+   tr: [
+    ['int a = 5;', '', { push: 'm:main', 'm.a': 5 }],
+    ['increment(a);', 'By reference: x is bound to a\'s address.', { push: 'i:increment', 'i.x': '→ a' }],
+    ['x = x + 1;', 'Assigning x writes straight into a.', { 'm.a': 6 }],
+    ['cout << a;', '', { pop: 'i', out: '6' }]
+   ] },
+ { t: 'out', src: 'Slides', q: 'Reference aliasing: both parameters name the same variable. What prints?', code:
+`void update(int &x, int &y) {
+  x = 2;
+  y = x + 1;
+}
+int main() {
+  int a = 1;
+  update(a, a);
+  cout << a;
+}`, a: '3', ex: 'x and y both refer to a. x = 2 sets a to 2, then y = x + 1 sets a to 3.',
+   tr: [
+    ['int a = 1;', '', { push: 'm:main', 'm.a': 1 }],
+    ['update(a, a);', 'x and y are both aliases for the same cell, a.', { push: 'u:update', 'u.x': '→ a', 'u.y': '→ a' }],
+    ['x = 2;', '', { 'm.a': 2 }],
+    ['y = x + 1;', 'x reads a (2), y writes a.', { 'm.a': 3 }],
+    ['cout << a;', '', { pop: 'u', out: '3' }]
+   ] },
+ { t: 'out', src: 'New', q: 'Both parameters by value. What prints?', code:
+`void swap(int x, int y) {
+  int t = x;
+  x = y;
+  y = t;
+}
+int main() {
+  int a = 1, b = 2;
+  swap(a, b);
+  cout << a << " " << b;
+}`, a: '1 2', ex: 'The classic broken swap: it swaps the copies, not a and b.',
+   tr: [
+    ['int a = 1, b = 2;', '', { push: 'm:main', 'm.a': 1, 'm.b': 2 }],
+    ['swap(a, b);', 'Copies: x = 1, y = 2.', { push: 's:swap', 's.x': 1, 's.y': 2 }],
+    ['int t = x;', '', { 's.t': 1 }],
+    ['x = y;', '', { 's.x': 2 }],
+    ['y = t;', 'The copies are swapped...', { 's.y': 1 }],
+    ['cout << a << " " << b;', '...and thrown away on return.', { pop: 's', out: '1 2' }]
+   ] },
+ { t: 'mc', src: 'New', q: 'Same swap program, but declared `void swap(int &x, int &y)`. What prints now?', c: ['2 1', '1 2', '2 2', '1 1'], ex: 'With references, x and y are a and b themselves, so the swap is real.' },
+ { t: 'mc', src: 'Slides', q: 'An **advantage** of pass by reference:', c: ['It avoids copying large objects and supports in-place updates', 'The caller can never be changed by accident', 'It works with expression arguments like j + k', 'It delays evaluation of the argument'], ex: 'No copy is made, only an address is passed. The cost is aliasing and unintended changes.' },
+ { t: 'mc', src: 'Practice Sheet Q16', q: 'Why can\'t `f(j + k)` be passed by reference (or by result)?', c: ['j + k has no memory location (it is not an l-value)', 'j + k is evaluated too late', 'References only work for arrays', 'It would create a closure'], ex: 'Reference needs an address to alias, and result needs a location to copy into. A temporary expression has neither.' },
+ { t: 'mc', src: 'Practice Sheet Q16', q: 'How does **Java** pass an object argument?', c: ['By value: the reference is copied, so the callee can mutate the object but not rebind the caller\'s variable', 'By reference, like C++ int&', 'By name', 'By value-result'], ex: 'Java is always pass by value. For objects, the value copied is the reference.' }
+]});
+
+/* ---------- 5 Echo Chambers ---------- */
+const BUMP = `int g = 5;
+void bump(int x) {
+  x = x + 10;
+  g = g + 1;
+}
+int main() {
+  bump(g);
+  cout << g;
+}`;
+S.push({ id: 'echo', name: 'Echo Chambers', topic: 'Pass by result and value-result', color: '#c58bff',
+brief: [
+  '**Pass by result** (copy out): no value goes in. The callee assigns the formal, and it is copied back to the actual at return. The actual must be a location.',
+  '**Pass by value-result** (copy in + copy out): copy in at the call, act like a local during the call, copy back at return.',
+  'Copy-out goes to the **address computed at call time**. Globals the callee touches change live, but the copy-out can overwrite them.',
+  'If two formals copy out to the same variable, the **copy-out order** decides the result. The language must define it, or it is implementation-dependent.'
+],
+qs: [
+ { t: 'mc', src: 'Slides', q: 'With pass by **result**, what value does the formal have on entry?', c: ['None: the caller\'s value is not passed in', 'A copy of the actual', 'An alias of the actual', 'The default value 0'], ex: 'Result is copy-out only. The formal is uninitialized until the callee assigns it.' },
+ { t: 'out', src: 'Practice Sheet Q16', q: 'Pass by **result**, copy-out **left to right**. What is written?', code:
+`procedure p(out x, out y);
+begin
+  x := 1;
+  y := 2
+end;
+begin
+  p(a, a);
+  write(a)
+end.`, a: '2', ex: 'x copies out first (a = 1), then y copies out (a = 2). The last copy wins.',
+   tr: [
+    ['p(a, a);', 'Nothing is copied in: x and y start empty. Both will copy out to a.', { push: ['m:main', 'p:p'], 'm.a': '?', 'p.x': '?', 'p.y': '?' }],
+    ['x := 1;', '', { 'p.x': 1 }],
+    ['y := 2', '', { 'p.y': 2 }],
+    ['end;', 'Copy out, left to right. First x into a...', { 'm.a': 1 }],
+    ['end;', '...then y into a, overwriting it.', { 'm.a': 2, pop: 'p' }],
+    ['write(a)', '', { out: '2' }]
+   ] },
+ { t: 'mc', src: 'Practice Sheet Q16', q: 'Same `p(a, a)` with pass by result, but copy-out goes **right to left**. What is a?', c: ['1', '2', '3', 'Undefined: a is never assigned'], ex: 'y copies out first (2), then x overwrites it with 1. Because the order changes the answer, the language must define it.' },
+ { t: 'out', src: 'Slides', q: 'Now `x` and `y` are passed by **value-result**, copy-out left to right. What prints?', code:
+`void update(int x, int y) {   // value-result
+  x = 2;
+  y = x + 1;
+}
+int main() {
+  int a = 1;
+  update(a, a);
+  cout << a;
+}`, a: '3', ex: 'Copy in x = 1, y = 1. x = 2, y = 3 as locals. Copy out x (a = 2), then y (a = 3).',
+   tr: [
+    ['int a = 1;', '', { push: 'm:main', 'm.a': 1 }],
+    ['update(a, a);', 'Copy in: x and y each get 1. Both will copy back to a.', { push: 'u:update', 'u.x': 1, 'u.y': 1 }],
+    ['x = 2;', 'Local only; a is untouched during the call.', { 'u.x': 2 }],
+    ['y = x + 1;', '', { 'u.y': 3 }],
+    ['}', 'Copy out left to right: a = x = 2...', { 'm.a': 2 }],
+    ['}', '...then a = y = 3.', { 'm.a': 3, pop: 'u' }],
+    ['cout << a;', '', { out: '3' }]
+   ] },
+ { t: 'out', src: 'New', q: 'What prints under each mechanism for `x`?', code: BUMP,
+   lines: [['by value', '6'], ['by reference', '16'], ['by value-result', '15']],
+   ex: 'Value: only g = g + 1 counts, so 6. Reference: x is g, so 15, then 16. Value-result: g becomes 6 during the call, but the copy-out of x (15) overwrites it.',
+   tr: {
+    'by value': [
+     ['int g = 5;', '', { push: 'm:globals', 'm.g': 5 }],
+     ['bump(g);', 'x gets a copy: 5.', { push: 'b:bump', 'b.x': 5 }],
+     ['x = x + 10;', '', { 'b.x': 15 }],
+     ['g = g + 1;', '', { 'm.g': 6 }],
+     ['cout << g;', 'Nothing copies back.', { pop: 'b', out: '6' }]],
+    'by reference': [
+     ['int g = 5;', '', { push: 'm:globals', 'm.g': 5 }],
+     ['bump(g);', 'x is an alias for g.', { push: 'b:bump', 'b.x': '→ g' }],
+     ['x = x + 10;', '', { 'm.g': 15 }],
+     ['g = g + 1;', '', { 'm.g': 16 }],
+     ['cout << g;', '', { pop: 'b', out: '16' }]],
+    'by value-result': [
+     ['int g = 5;', '', { push: 'm:globals', 'm.g': 5 }],
+     ['bump(g);', 'Copy in: x = 5. Its copy-out target is g.', { push: 'b:bump', 'b.x': 5 }],
+     ['x = x + 10;', '', { 'b.x': 15 }],
+     ['g = g + 1;', 'The global changes live...', { 'm.g': 6 }],
+     ['}', '...but the copy-out of x overwrites it.', { 'm.g': 15, pop: 'b' }],
+     ['cout << g;', '', { out: '15' }]]
+   } },
+ { t: 'mc', src: 'Slides', q: 'When do value-result and reference give **different** results?', c: ['When the callee also reaches the actual through another name (a global or an alias)', 'Never: they are the same mechanism', 'Only for array arguments', 'Only when the argument is a constant'], ex: 'With reference, every change is visible right away through every name. With value-result, the formal is private until the copy-out.' },
+ { t: 'mc', src: 'Slides', q: 'Which mechanism is also called **copy-in/copy-out**?', c: ['Value-result', 'Reference', 'Name', 'Result'], ex: 'Value-result copies the value in at the call and the final value out at return.' },
+ { t: 'mc', src: 'Slides', q: 'Pass by result requires the actual argument to be:', c: ['A location that can receive the result', 'A constant', 'An expression with no side effects', 'A procedure'], ex: 'The final value has to be copied somewhere, so the actual must designate a variable or element.' }
+]});
+
+/* ---------- 6 Thunk Depths ---------- */
+const PJV = `procedure p(j, v);
+begin
+  j := j + 1;
+  v := 3
+end;
+begin
+  i := 1;
+  a[1] := 1; a[2] := 2;
+  p(i, a[i]);
+  write(i, a[1], a[2])
+end.`;
+const SHOW = `int i;
+int a[4];
+void show(int x) {
+  i = i + 1;
+  print(x);
+  i = i + 1;
+  print(x);
+}
+int main() {
+  a[1] = 10; a[2] = 20; a[3] = 30;
+  i = 1;
+  show(a[i]);
+}`;
+S.push({ id: 'thunk', name: 'Thunk Depths', topic: 'Pass by name', color: '#5fffd2',
+brief: [
+  '**Pass by name**: the argument expression is re-evaluated **in the caller\'s environment every time** the parameter is used.',
+  'Used by **Algol 60**. Not provided by C.',
+  'Implemented with a **thunk**: a hidden, parameterless routine that evaluates the argument expression.',
+  'Recipe: textually substitute the argument (`x` becomes `a[i]`) and recompute `i` at every use. The same parameter can name different array elements during one call.'
+],
+qs: [
+ { t: 'mc', src: 'Practice Sheet Q16', q: 'What is a **thunk**?', c: ['A hidden parameterless routine that evaluates the argument in the caller\'s environment each time it is used', 'A copy of the argument made at the call', 'A pointer to the caller\'s activation record', 'The return address of a procedure'], ex: 'Pass by name passes the expression as a thunk, not a value or an address.' },
+ { t: 'mc', src: 'Slides', q: 'Which language is pass by name associated with?', c: ['Algol 60', 'C', 'FORTRAN 77', 'Java'], ex: 'Algol 60 used pass by name by default.' },
+ { t: 'out', src: 'Slides', q: 'Pass by **name** for both parameters. What is written?', code: PJV, a: '2 1 3',
+   ex: 'j means i, so i becomes 2. v means a[i], and i is now 2, so a[2] = 3. a[1] stays 1.',
+   tr: [
+    ['i := 1;', '', { push: 'm:main', 'm.i': 1 }],
+    ['a[1] := 1; a[2] := 2;', '', { 'm.a[1]': 1, 'm.a[2]': 2 }],
+    ['p(i, a[i]);', 'Nothing is evaluated yet. j stands for the expression i, v for a[i].', { push: 'p:p', 'p.j': '≡ i', 'p.v': '≡ a[i]' }],
+    ['j := j + 1;', 'i := i + 1.', { 'm.i': 2 }],
+    ['v := 3', 'Re-evaluate a[i] now: i is 2, so this assigns a[2].', { 'm.a[2]': 3 }],
+    ['write(i, a[1], a[2])', '', { pop: 'p', out: '2 1 3' }]
+   ] },
+ { t: 'out', src: 'Slides', q: 'Same program, but pass by **reference**. What is written?', code: PJV, a: '2 3 2',
+   ex: 'The address of a[i] is fixed at the call, when i = 1, so v aliases a[1] for the whole call.',
+   tr: [
+    ['i := 1;', '', { push: 'm:main', 'm.i': 1 }],
+    ['a[1] := 1; a[2] := 2;', '', { 'm.a[1]': 1, 'm.a[2]': 2 }],
+    ['p(i, a[i]);', 'Addresses are computed once, now: j aliases i, v aliases a[1].', { push: 'p:p', 'p.j': '→ i', 'p.v': '→ a[1]' }],
+    ['j := j + 1;', '', { 'm.i': 2 }],
+    ['v := 3', 'v still means a[1].', { 'm.a[1]': 3 }],
+    ['write(i, a[1], a[2])', '', { pop: 'p', out: '2 3 2' }]
+   ] },
+ { t: 'out', src: 'New', q: '`x` is passed by **name**. What are the two printed values?', code: SHOW, a: '20 30',
+   ex: 'Every use of x re-evaluates a[i]. i is 2 at the first print and 3 at the second.',
+   tr: [
+    ['a[1] = 10; a[2] = 20; a[3] = 30;', '', { push: 'm:globals', 'm.a[1]': 10, 'm.a[2]': 20, 'm.a[3]': 30 }],
+    ['i = 1;', '', { 'm.i': 1 }],
+    ['show(a[i]);', 'x is the thunk a[i].', { push: 's:show', 's.x': '≡ a[i]' }],
+    ['i = i + 1;@1', '', { 'm.i': 2 }],
+    ['print(x);@1', 'Evaluate a[i] with i = 2.', { out: '20' }],
+    ['i = i + 1;@2', '', { 'm.i': 3 }],
+    ['print(x);@2', 'Evaluate again with i = 3.', { out: '30' }]
+   ] },
+ { t: 'mc', src: 'New', q: 'Same `show` program, but `x` passed by **value**. What prints?', code: SHOW, c: ['10 10', '20 30', '10 20', '20 20'], ex: 'By value, x is a[1] = 10 copied once at the call. Changing i later does not matter.' },
+ { t: 'mc', src: 'Slides', q: 'Under pass by name, when is the index in an argument like `a[i]` computed?', c: ['Every time the parameter is used', 'Once, at the call', 'Once, at return', 'At compile time'], ex: 'That is the whole point of name: delayed, repeated evaluation in the caller\'s environment.' }
+]});
+
+/* ---------- 7 Four-Way Gauntlet ---------- */
+const FN = `int n = 3;
+void f(int x) {
+  n = n + 1;
+  x = x * 10;
+}
+int main() {
+  f(n);
+  cout << n;
+}`;
+const W11 = `int i;
+int a[3];
+void fun(int x) {
+  a[1] = 6;
+  i = 2;
+  x = x * 2;
+}
+int main() {
+  a[1] = 4;
+  a[2] = 6;
+  i = 1;
+  fun(a[i]);
+  cout << a[1] << " " << a[2] << " " << i << endl;
+}`;
+const W11pre = [
+  ['a[1] = 4;', 'Write down every global and array cell first.', { push: 'm:globals', 'm.a[1]': 4 }],
+  ['a[2] = 6;', '', { 'm.a[2]': 6 }],
+  ['i = 1;', '', { 'm.i': 1 }]
+];
+const Q14 = `int i;
+int a[4];
+void fun(int x) {
+  a[2] = 8;
+  i = 3;
+  x = x + 5;
+}
+int main() {
+  a[1] = 2; a[2] = 4; a[3] = 6;
+  i = 2;
+  fun(a[i]);
+  cout << a[1] << " " << a[2] << " " << a[3] << " " << i;
+}`;
+const Q14pre = [
+  ['a[1] = 2; a[2] = 4; a[3] = 6;', 'Start: a = [_, 2, 4, 6].', { push: 'm:globals', 'm.a[1]': 2, 'm.a[2]': 4, 'm.a[3]': 6 }],
+  ['i = 2;', 'The argument a[i] is a[2] at call time.', { 'm.i': 2 }]
+];
+S.push({ id: 'gauntlet', name: 'Four-Way Gauntlet', topic: 'Value, reference, value-result and name on one program', color: '#ff5f5f',
+brief: [
+  'The hand-tracing recipe:',
+  '1. Write every global and array cell in a table before the call.',
+  '2. **Value**: make local copies and ignore them after return.',
+  '3. **Reference**: rename the formal to the actual (`x` becomes `a[1]`). The index is fixed at call time.',
+  '4. **Value-result**: copy in, treat the formal as a local, let globals change live, then at return copy each formal back to the address computed at call time (left to right).',
+  '5. **Name**: substitute the argument text (`x` becomes `a[i]`) and recompute `i` at every use.'
+],
+qs: [
+ { t: 'mc', src: 'Practice Sheet', q: 'For **reference**, with argument `a[i]` and `i = 1` at the call, what does the formal alias?', c: ['a[1], for the whole call, even if i changes later', 'a[i], recomputed at each use', 'A copy of a[1]', 'i'], ex: 'Reference binds the address once, at the call. Recomputing at each use is pass by name.' },
+ { t: 'out', src: 'New', q: 'Warm-up. What prints for each mechanism?', code: FN, lines: four(['4', '40', '30', '40']),
+   ex: 'Value: only n = n + 1 matters (4). Reference and name: x is n, so 4 then 40. Value-result: n becomes 4 during the call, then the copy-out of x (30) overwrites it.',
+   tr: {
+    'by value': [['int n = 3;', '', { push: 'm:globals', 'm.n': 3 }], ['f(n);', 'x = copy of n.', { push: 'f:f', 'f.x': 3 }], ['n = n + 1;', '', { 'm.n': 4 }], ['x = x * 10;', '', { 'f.x': 30 }], ['cout << n;', '', { pop: 'f', out: '4' }]],
+    'by reference': [['int n = 3;', '', { push: 'm:globals', 'm.n': 3 }], ['f(n);', 'x aliases n.', { push: 'f:f', 'f.x': '→ n' }], ['n = n + 1;', '', { 'm.n': 4 }], ['x = x * 10;', 'x is n: 4 * 10.', { 'm.n': 40 }], ['cout << n;', '', { pop: 'f', out: '40' }]],
+    'by value-result': [['int n = 3;', '', { push: 'm:globals', 'm.n': 3 }], ['f(n);', 'Copy in x = 3; copy-out target is n.', { push: 'f:f', 'f.x': 3 }], ['n = n + 1;', '', { 'm.n': 4 }], ['x = x * 10;', '', { 'f.x': 30 }], ['}', 'Copy out x into n.', { 'm.n': 30, pop: 'f' }], ['cout << n;', '', { out: '30' }]],
+    'by name': [['int n = 3;', '', { push: 'm:globals', 'm.n': 3 }], ['f(n);', 'x stands for the expression n.', { push: 'f:f', 'f.x': '≡ n' }], ['n = n + 1;', '', { 'm.n': 4 }], ['x = x * 10;', 'n := n * 10.', { 'm.n': 40 }], ['cout << n;', '', { pop: 'f', out: '40' }]]
+   } },
+ { t: 'out', src: 'Week 11 activity Q3 / Parameter Passing activity', q: 'Output for each mechanism?', code: W11, lines: four(['6 6 2', '12 6 2', '8 6 2', '6 12 2']),
+   ex: 'Value: x is a private 4, so only a[1] = 6 and i = 2 show. Reference: x is a[1], which becomes 6 then 12. Value-result: x = 8 copies back to a[1] at return. Name: x means a[i], and i is 2 by then, so a[2] doubles to 12.',
+   tr: {
+    'by value': [...W11pre, ['fun(a[i]);', 'x = copy of a[1] = 4.', { push: 'f:fun', 'f.x': 4 }], ['a[1] = 6;', '', { 'm.a[1]': 6 }], ['i = 2;', '', { 'm.i': 2 }], ['x = x * 2;', 'Only the copy.', { 'f.x': 8 }], ['cout <<', '', { pop: 'f', out: '6 6 2' }]],
+    'by reference': [...W11pre, ['fun(a[i]);', 'i = 1 now, so x aliases a[1] for the whole call.', { push: 'f:fun', 'f.x': '→ a[1]' }], ['a[1] = 6;', '', { 'm.a[1]': 6 }], ['i = 2;', 'x still means a[1].', { 'm.i': 2 }], ['x = x * 2;', 'a[1] = 6 * 2.', { 'm.a[1]': 12 }], ['cout <<', '', { pop: 'f', out: '12 6 2' }]],
+    'by value-result': [...W11pre, ['fun(a[i]);', 'Copy in x = 4. Copy-out address fixed now: a[1].', { push: 'f:fun', 'f.x': 4 }], ['a[1] = 6;', '', { 'm.a[1]': 6 }], ['i = 2;', '', { 'm.i': 2 }], ['x = x * 2;', '', { 'f.x': 8 }], ['}', 'Copy out x into a[1], overwriting the 6.', { 'm.a[1]': 8, pop: 'f' }], ['cout <<', '', { out: '8 6 2' }]],
+    'by name': [...W11pre, ['fun(a[i]);', 'x is the thunk a[i].', { push: 'f:fun', 'f.x': '≡ a[i]' }], ['a[1] = 6;', '', { 'm.a[1]': 6 }], ['i = 2;', '', { 'm.i': 2 }], ['x = x * 2;', 'Re-evaluate a[i] with i = 2: a[2] = a[2] * 2.', { 'm.a[2]': 12 }], ['cout <<', '', { pop: 'f', out: '6 12 2' }]]
+   } },
+ { t: 'out', src: 'Practice Sheet Q14', q: 'Output for each mechanism?', code: Q14, lines: four(['2 8 6 3', '2 13 6 3', '2 9 6 3', '2 8 11 3']),
+   ex: 'Argument a[2]. Value: x is private. Reference: a[2] = 8, then 8 + 5 = 13. Value-result: x = 4 + 5 = 9 copies over the 8. Name: i is 3 by the time x is used, so a[3] = 6 + 5 = 11.',
+   tr: {
+    'by value': [...Q14pre, ['fun(a[i]);', 'x = 4 (copy).', { push: 'f:fun', 'f.x': 4 }], ['a[2] = 8;', '', { 'm.a[2]': 8 }], ['i = 3;', '', { 'm.i': 3 }], ['x = x + 5;', 'Discarded at return.', { 'f.x': 9 }], ['cout <<', '', { pop: 'f', out: '2 8 6 3' }]],
+    'by reference': [...Q14pre, ['fun(a[i]);', 'x aliases a[2].', { push: 'f:fun', 'f.x': '→ a[2]' }], ['a[2] = 8;', '', { 'm.a[2]': 8 }], ['i = 3;', '', { 'm.i': 3 }], ['x = x + 5;', 'a[2] = 8 + 5.', { 'm.a[2]': 13 }], ['cout <<', '', { pop: 'f', out: '2 13 6 3' }]],
+    'by value-result': [...Q14pre, ['fun(a[i]);', 'x = 4, copy-out target a[2].', { push: 'f:fun', 'f.x': 4 }], ['a[2] = 8;', '', { 'm.a[2]': 8 }], ['i = 3;', '', { 'm.i': 3 }], ['x = x + 5;', '', { 'f.x': 9 }], ['}', 'Copy out 9 into a[2].', { 'm.a[2]': 9, pop: 'f' }], ['cout <<', '', { out: '2 9 6 3' }]],
+    'by name': [...Q14pre, ['fun(a[i]);', 'x is a[i].', { push: 'f:fun', 'f.x': '≡ a[i]' }], ['a[2] = 8;', '', { 'm.a[2]': 8 }], ['i = 3;', '', { 'm.i': 3 }], ['x = x + 5;', 'a[i] with i = 3: a[3] = 6 + 5.', { 'm.a[3]': 11 }], ['cout <<', '', { pop: 'f', out: '2 8 11 3' }]]
+   } },
+ { t: 'mc', src: 'Practice Sheet', q: 'In value-result, where does the copy-out go?', c: ['To the address computed at call time', 'To wherever the argument expression points at return time', 'Nowhere: value-result never copies back', 'To the callee\'s static parent'], ex: 'The cheat sheet rule: copy each formal back to the address computed at call time, left to right.' },
+ { t: 'mc', src: 'Practice Sheet', q: 'When do **reference** and **name** give different answers?', c: ['When the argument\'s address depends on a variable the callee changes (like a[i] after i changes)', 'Never', 'Whenever the argument is a simple variable', 'Only when the callee prints'], ex: 'For a plain variable like n they behave the same. For a[i], reference freezes the address and name recomputes it.' }
+]});
+
+/* ---------- 8 Alias Arena ---------- */
+const Q13 = `var i : integer;
+    list : array [1..3] of integer;
+procedure p(x, y : integer);
+begin
+  y := y + 1;
+  i := i + 1;
+  y := y + x;
+  x := x * 2
+end;
+begin
+  list[1] := 5; list[2] := 7; list[3] := 9;
+  i := 1;
+  p(i, list[i]);
+  write(i, list[1], list[2], list[3])
+end.`;
+const Q13pre = [
+  ['list[1] := 5; list[2] := 7; list[3] := 9;', 'Start: list = [5, 7, 9].', { push: 'm:globals', 'm.list[1]': 5, 'm.list[2]': 7, 'm.list[3]': 9 }],
+  ['i := 1;', '', { 'm.i': 1 }]
+];
+const SUB1 = `i : integer;
+List : array [0..1] of integer;
+procedure Sub1(x, y : integer);
+begin
+  x := y + 1;
+  i := 1;
+  y := x + 3;
+end;
+begin
+  List[0] := 1;
+  List[1] := 3;
+  i := 1;
+  Sub1(i, List[i]);
+  write(i, List[0], List[1]);
+end.`;
+const SUB1pre = [
+  ['List[0] := 1;', '', { push: 'm:globals', 'm.List[0]': 1 }],
+  ['List[1] := 3;', '', { 'm.List[1]': 3 }],
+  ['i := 1;', '', { 'm.i': 1 }]
+];
+const Q15 = `function f(int a, int b, int c)
+begin
+  a := a + c;
+  b := b * 2;
+  print a, b, c;
+end
+function main
+begin
+  int i := 3;
+  int j := 4;
+  f(i, i, i + j);
+  print i, j;
+end`;
+const Q15pre = [['int i := 3;', '', { push: 'm:main', 'm.i': 3 }], ['int j := 4;', '', { 'm.j': 4 }]];
+const JOE = `function joe(int a, int b, int c)
+begin
+  a := b + c;
+  b := c + 1;
+  print a, b, c;
+end
+function main
+begin
+  int i := 5;
+  int j := 10;
+  int k := 15;
+  joe(i, j, j + k);
+  print i, j, k;
+end`;
+const JOEpre = [['int i := 5;', '', { push: 'm:main', 'm.i': 5 }], ['int j := 10;', '', { 'm.j': 10 }], ['int k := 15;', '', { 'm.k': 15 }]];
+const C4 = ['1 · all value', '2 · a, b reference; c value', '3 · a, b value-result; c value', '4 · all name'];
+const two = (ans) => { const r = []; C4.forEach((c, i) => { r.push([c.slice(0, 1) + ' · f prints', ans[i][0]]); r.push([c.slice(0, 1) + ' · main prints', ans[i][1]]); }); return r; };
+S.push({ id: 'alias', name: 'Alias Arena', topic: 'Two parameters, aliasing and expression arguments', color: '#ffa8e0',
+brief: [
+  '**Aliasing trap**: `f(i, i)` by reference makes both formals the same cell.',
+  'By value-result, `f(i, i)` copies out twice into i, so **the last copy-out wins**.',
+  'An expression argument like `i + j` can be passed by value or by name, but not by reference or result. By name, it is re-evaluated at every use.',
+  'Still the same recipe: globals first, then copy, rename, copy back, or substitute.'
+],
+qs: [
+ { t: 'out', src: 'Practice Sheet Q13', q: 'Give the output under each mechanism (x and y use the same one).', code: Q13, lines: four(['2 5 7 9', '4 8 7 9', '2 7 7 9', '4 6 9 9']),
+   ex: 'Value: only i = 2 escapes. Reference: list[1] = 6, i = 2, list[1] = 8, i = 4. Value-result: locals end x = 2, y = 7, then copy back i = 2, list[1] = 7. Name: list[1] = 6, i = 2, then y means list[2] = 7 + 2 = 9, then i = 4.',
+   tr: {
+    'by value': [...Q13pre, ['p(i, list[i]);', 'Copies: x = 1, y = list[1] = 5.', { push: 'p:p', 'p.x': 1, 'p.y': 5 }], ['y := y + 1;', '', { 'p.y': 6 }], ['i := i + 1;', 'The global i changes.', { 'm.i': 2 }], ['y := y + x;', '', { 'p.y': 7 }], ['x := x * 2', '', { 'p.x': 2 }], ['end;', 'Nothing copies back.', { pop: 'p' }], ['write(', '', { out: '2 5 7 9' }]],
+    'by reference': [...Q13pre, ['p(i, list[i]);', 'x aliases i, y aliases list[1] (i = 1 at the call).', { push: 'p:p', 'p.x': '→ i', 'p.y': '→ list[1]' }], ['y := y + 1;', '', { 'm.list[1]': 6 }], ['i := i + 1;', '', { 'm.i': 2 }], ['y := y + x;', 'list[1] = 6 + i = 8.', { 'm.list[1]': 8 }], ['x := x * 2', 'i = 2 * 2.', { 'm.i': 4 }], ['end;', '', { pop: 'p' }], ['write(', '', { out: '4 8 7 9' }]],
+    'by value-result': [...Q13pre, ['p(i, list[i]);', 'Copy in x = 1, y = 5. Copy-out targets: i and list[1].', { push: 'p:p', 'p.x': 1, 'p.y': 5 }], ['y := y + 1;', '', { 'p.y': 6 }], ['i := i + 1;', 'Global i changes live.', { 'm.i': 2 }], ['y := y + x;', 'x is still the local 1.', { 'p.y': 7 }], ['x := x * 2', '', { 'p.x': 2 }], ['end;', 'Copy out left to right: i = 2, list[1] = 7.', { 'm.i': 2, 'm.list[1]': 7, pop: 'p' }], ['write(', '', { out: '2 7 7 9' }]],
+    'by name': [...Q13pre, ['p(i, list[i]);', 'x means i, y means list[i]. Nothing evaluated yet.', { push: 'p:p', 'p.x': '≡ i', 'p.y': '≡ list[i]' }], ['y := y + 1;', 'i is 1: list[1] = 5 + 1.', { 'm.list[1]': 6 }], ['i := i + 1;', '', { 'm.i': 2 }], ['y := y + x;', 'Now y means list[2]: list[2] = 7 + i (2) = 9.', { 'm.list[2]': 9 }], ['x := x * 2', 'i = 2 * 2.', { 'm.i': 4 }], ['end;', '', { pop: 'p' }], ['write(', '', { out: '4 6 9 9' }]]
+   } },
+ { t: 'out', src: 'Week 11 activity Q2', q: 'Output under each mechanism? (The class sheet declared the array as [1..2] but used List[0]; here it is [0..1].)', code: SUB1, lines: four(['1 1 3', '1 1 4', '4 1 7', '1 1 4']),
+   ex: 'Value: copies only, and i is set to 1 (it already was). Reference: i = 3 + 1 = 4, then i = 1, then List[1] = 1 + 3 = 4. Value-result: locals x = 4, y = 7 copy back into i and List[1]. Name: i = List[1] + 1 = 4, i = 1, List[i] = List[1] = 1 + 3 = 4.',
+   tr: {
+    'by value': [...SUB1pre, ['Sub1(i, List[i]);', 'x = 1, y = List[1] = 3.', { push: 's:Sub1', 's.x': 1, 's.y': 3 }], ['x := y + 1;', '', { 's.x': 4 }], ['i := 1;', 'Global i was already 1.', { 'm.i': 1 }], ['y := x + 3;', '', { 's.y': 7 }], ['write(', '', { pop: 's', out: '1 1 3' }]],
+    'by reference': [...SUB1pre, ['Sub1(i, List[i]);', 'x aliases i, y aliases List[1].', { push: 's:Sub1', 's.x': '→ i', 's.y': '→ List[1]' }], ['x := y + 1;', 'i = 3 + 1.', { 'm.i': 4 }], ['i := 1;', '', { 'm.i': 1 }], ['y := x + 3;', 'List[1] = i + 3 = 4.', { 'm.List[1]': 4 }], ['write(', '', { pop: 's', out: '1 1 4' }]],
+    'by value-result': [...SUB1pre, ['Sub1(i, List[i]);', 'x = 1, y = 3. Copy-out targets: i, List[1].', { push: 's:Sub1', 's.x': 1, 's.y': 3 }], ['x := y + 1;', '', { 's.x': 4 }], ['i := 1;', '', { 'm.i': 1 }], ['y := x + 3;', '', { 's.y': 7 }], ['end;', 'Copy out: i = 4, List[1] = 7.', { 'm.i': 4, 'm.List[1]': 7, pop: 's' }], ['write(', '', { out: '4 1 7' }]],
+    'by name': [...SUB1pre, ['Sub1(i, List[i]);', 'x means i, y means List[i].', { push: 's:Sub1', 's.x': '≡ i', 's.y': '≡ List[i]' }], ['x := y + 1;', 'i := List[1] + 1 = 4.', { 'm.i': 4 }], ['i := 1;', '', { 'm.i': 1 }], ['y := x + 3;', 'List[i] := i + 3, with i = 1: List[1] = 4.', { 'm.List[1]': 4 }], ['write(', '', { pop: 's', out: '1 1 4' }]]
+   } },
+ { t: 'out', src: 'Practice Sheet Q15', q: 'What do f and main print in each case?', code: Q15, lines: two([['10 6 7', '3 4'], ['20 20 7', '20 4'], ['10 6 7', '6 4'], ['20 20 24', '20 4']]),
+   ex: 'Case 2: a and b are both i, so i = 3 + 7 = 10, then 20. Case 3: locals a = 10, b = 6; copy out a then b into i, so i = 6 (right to left would leave 10). Case 4: c means i + j, so after i = 20 it prints 20 + 4 = 24.',
+   tr: {
+    [C4[0]]: [...Q15pre, ['f(i, i, i + j);', 'All copies: a = 3, b = 3, c = 7.', { push: 'f:f', 'f.a': 3, 'f.b': 3, 'f.c': 7 }], ['a := a + c;', '', { 'f.a': 10 }], ['b := b * 2;', '', { 'f.b': 6 }], ['print a, b, c;', '', { out: '10 6 7' }], ['print i, j;', '', { pop: 'f', out: '3 4' }]],
+    [C4[1]]: [...Q15pre, ['f(i, i, i + j);', 'a and b both alias i. c = copy of 7.', { push: 'f:f', 'f.a': '→ i', 'f.b': '→ i', 'f.c': 7 }], ['a := a + c;', 'i = 3 + 7.', { 'm.i': 10 }], ['b := b * 2;', 'b is also i: 10 * 2.', { 'm.i': 20 }], ['print a, b, c;', '', { out: '20 20 7' }], ['print i, j;', '', { pop: 'f', out: '20 4' }]],
+    [C4[2]]: [...Q15pre, ['f(i, i, i + j);', 'Copy in a = 3, b = 3; c = 7. a and b both copy back to i.', { push: 'f:f', 'f.a': 3, 'f.b': 3, 'f.c': 7 }], ['a := a + c;', '', { 'f.a': 10 }], ['b := b * 2;', '', { 'f.b': 6 }], ['print a, b, c;', '', { out: '10 6 7' }], ['end@1', 'Copy out left to right: i = a = 10...', { 'm.i': 10 }], ['end@1', '...then i = b = 6. The last copy wins.', { 'm.i': 6, pop: 'f' }], ['print i, j;', '', { out: '6 4' }]],
+    [C4[3]]: [...Q15pre, ['f(i, i, i + j);', 'a and b mean i; c means i + j.', { push: 'f:f', 'f.a': '≡ i', 'f.b': '≡ i', 'f.c': '≡ i + j' }], ['a := a + c;', 'i := i + (i + j) = 3 + 7.', { 'm.i': 10 }], ['b := b * 2;', 'i := 10 * 2.', { 'm.i': 20 }], ['print a, b, c;', 'c re-evaluates: 20 + 4 = 24.', { out: '20 20 24' }], ['print i, j;', '', { pop: 'f', out: '20 4' }]]
+   } },
+ { t: 'out', src: 'Week 11 activity Q4', q: 'What do joe and main print in each case?', code: JOE, lines: two([['35 26 25', '5 10 15'], ['35 26 25', '35 26 15'], ['35 26 25', '35 26 15'], ['35 26 41', '35 26 15']]),
+   ex: 'The third argument j + k is 25 at the call. Only by name does c get re-evaluated: after j becomes 26, c = 26 + 15 = 41.',
+   tr: {
+    [C4[0]]: [...JOEpre, ['joe(i, j, j + k);', 'Copies: a = 5, b = 10, c = 25.', { push: 'j:joe', 'j.a': 5, 'j.b': 10, 'j.c': 25 }], ['a := b + c;', '', { 'j.a': 35 }], ['b := c + 1;', '', { 'j.b': 26 }], ['print a, b, c;', '', { out: '35 26 25' }], ['print i, j, k;', '', { pop: 'j', out: '5 10 15' }]],
+    [C4[1]]: [...JOEpre, ['joe(i, j, j + k);', 'a aliases i, b aliases j, c = 25.', { push: 'j:joe', 'j.a': '→ i', 'j.b': '→ j', 'j.c': 25 }], ['a := b + c;', 'i = 10 + 25.', { 'm.i': 35 }], ['b := c + 1;', 'j = 26.', { 'm.j': 26 }], ['print a, b, c;', '', { out: '35 26 25' }], ['print i, j, k;', '', { pop: 'j', out: '35 26 15' }]],
+    [C4[2]]: [...JOEpre, ['joe(i, j, j + k);', 'Copy in a = 5, b = 10; c = 25.', { push: 'j:joe', 'j.a': 5, 'j.b': 10, 'j.c': 25 }], ['a := b + c;', '', { 'j.a': 35 }], ['b := c + 1;', '', { 'j.b': 26 }], ['print a, b, c;', '', { out: '35 26 25' }], ['end@1', 'Copy out: i = 35, j = 26.', { 'm.i': 35, 'm.j': 26, pop: 'j' }], ['print i, j, k;', '', { out: '35 26 15' }]],
+    [C4[3]]: [...JOEpre, ['joe(i, j, j + k);', 'a means i, b means j, c means j + k.', { push: 'j:joe', 'j.a': '≡ i', 'j.b': '≡ j', 'j.c': '≡ j + k' }], ['a := b + c;', 'i := j + (j + k) = 10 + 25.', { 'm.i': 35 }], ['b := c + 1;', 'j := (j + k) + 1 = 26.', { 'm.j': 26 }], ['print a, b, c;', 'c re-evaluates: 26 + 15 = 41.', { out: '35 26 41' }], ['print i, j, k;', '', { pop: 'j', out: '35 26 15' }]]
+   } },
+ { t: 'mc', src: 'Practice Sheet', q: '`f(i, i)` with **both** parameters passed by **value-result**. What decides the final value of i?', c: ['Whichever formal is copied out last', 'Whichever formal is assigned first in the body', 'i keeps its value from before the call', 'It is always the sum of both formals'], ex: 'Both formals copy back into the same cell, so the last copy-out wins. That is why the copy-out order has to be defined.' }
+]});
+
+/* ---------- 9 Static Bedrock ---------- */
+const F17 = `PROGRAM MAIN
+INTEGER A, B, C
+COMMON A, B, C
+A = 4
+B = 6
+C = A + B
+CALL SUB1(C)
+PRINT *, A, B, C
+END
+
+SUBROUTINE SUB1(Z)
+INTEGER Z, FUN1
+COMMON I, J, K
+I = J + 1
+Z = Z * 2
+J = FUN1(I)
+PRINT *, I, J, K, Z
+RETURN
+END
+
+INTEGER FUNCTION FUN1(W)
+INTEGER W
+FUN1 = W + 3
+RETURN
+END`;
+const F2 = `PROGRAM EX
+INTEGER A, B, C
+COMMON A, B, C
+A = 2
+B = 3
+C = A + B
+X = C - 1
+CALL SUB1(X)
+PRINT *, A, B, C, X
+STOP
+END
+
+SUBROUTINE SUB1(Y)
+REAL Y
+COMMON I, J, K
+I = J * 3
+J = K - 5 + FUN1(Y)
+PRINT *, I, J, K, Y
+RETURN
+END
+
+INTEGER FUNCTION FUN1(W)
+REAL W
+M = W * 5
+FUN1 = M + 2
+RETURN
+END`;
+S.push({ id: 'static', name: 'Static Bedrock', topic: 'Fully static environments (FORTRAN 77)', color: '#b0bec5',
+brief: [
+  'Memory for every subprogram is allocated **at load time**. Each has **one fixed activation record**, and addresses never change.',
+  'Subprograms are global (not nested) and **recursion is not supported**: a second call would overwrite the only AR.',
+  'Layout: **COMMON area**, then AR of main, AR of S1, AR of S2, ... with the code stored separately. Each AR holds locals, parameters, the return address and temporaries.',
+  '**COMMON** is positional: `COMMON A, B, C` and `COMMON I, J, K` share the same three cells (I is A, J is B, K is C).',
+  'FORTRAN passes parameters **by reference**.'
+],
+qs: [
+ { t: 'mc', src: 'Slides', q: 'In a fully static environment, how many activation records does each subprogram have?', c: ['Exactly one, fixed when the program loads', 'One per call, pushed on a stack', 'None: locals live in registers', 'Two: one for params, one for locals'], ex: 'One fixed area per subprogram. It is not a call stack; later calls reuse the same storage.' },
+ { t: 'mc', src: 'Practice Sheet Q17', q: '`COMMON A, B, C` in MAIN and `COMMON I, J, K` in SUB1. Which variable is the same storage as **J**?', c: ['B', 'A', 'C', 'None: they are separate blocks'], ex: 'COMMON matches by position: I = A, J = B, K = C.' },
+ { t: 'out', src: 'Practice Sheet Q17', q: 'FORTRAN passes by reference. What do the two PRINTs output?', code: F17, lines: [['SUB1 prints', '7 10 20 20'], ['MAIN prints', '7 10 20']],
+   ex: 'Z aliases C (which is also K). I = J + 1 = 7 sets A. Z = 20 sets C and K. J = FUN1(7) = 10 sets B.',
+   tr: [
+    ['PROGRAM MAIN', 'Load time: the COMMON block and every AR get one fixed address before anything runs.', { push: ['f1:AR FUN1 (fixed)', 's1:AR SUB1 (fixed)', 'mn:AR MAIN (fixed)', 'c:COMMON area'], 'c.A ≡ I': '?', 'c.B ≡ J': '?', 'c.C ≡ K': '?', 'mn.RA': 'system', 's1.Z': '?', 's1.RA': '?', 'f1.W': '?', 'f1.FUN1': '?', 'f1.RA': '?' }],
+    ['A = 4', '', { 'c.A ≡ I': 4 }],
+    ['B = 6', '', { 'c.B ≡ J': 6 }],
+    ['C = A + B', '', { 'c.C ≡ K': 10 }],
+    ['CALL SUB1(C)', 'By reference: Z holds the address of C. SUB1 uses its single fixed AR.', { 's1.Z': '→ C', 's1.RA': 'MAIN after CALL' }],
+    ['I = J + 1', 'I is A and J is B: 6 + 1 = 7.', { 'c.A ≡ I': 7 }],
+    ['Z = Z * 2', 'Z aliases C, which is also K: 10 * 2.', { 'c.C ≡ K': 20 }],
+    ['J = FUN1(I)', 'FUN1 gets W = address of I.', { 'f1.W': '→ I', 'f1.RA': 'SUB1' }],
+    ['FUN1 = W + 3', '7 + 3 = 10.', { 'f1.FUN1': 10 }],
+    ['J = FUN1(I)', 'Back in SUB1: J (which is B) = 10.', { 'c.B ≡ J': 10 }],
+    ['PRINT *, I, J, K, Z', '', { out: '7 10 20 20' }],
+    ['PRINT *, A, B, C', 'A, B, C are the same cells as I, J, K.', { out: '7 10 20' }]
+   ] },
+ { t: 'out', src: 'Activation Record Hand-Sim Q2', q: 'What do the two PRINTs output? (X and Y are implicitly REAL, so 4.0 prints as 4.0; typing 4 is accepted.)', code: F2, lines: [['SUB1 prints', '9 22 5 4'], ['MAIN prints', '9 22 5 4']],
+   ex: 'X = 5 - 1 = 4. In SUB1, I = A = 3 * 3 = 9. FUN1(Y): M = 4 * 5 = 20, returns 22. J = 5 - 5 + 22 = 22, which is B. Y aliases X, so it is still 4.',
+   tr: [
+    ['PROGRAM EX', 'Load time: fixed areas for COMMON, EX, SUB1 and FUN1.', { push: ['f1:AR FUN1 (fixed)', 's1:AR SUB1 (fixed)', 'mn:AR EX (fixed)', 'c:COMMON area'], 'c.A ≡ I': '?', 'c.B ≡ J': '?', 'c.C ≡ K': '?', 'mn.X': '?', 's1.Y': '?', 'f1.W': '?', 'f1.M': '?', 'f1.FUN1': '?' }],
+    ['A = 2', '', { 'c.A ≡ I': 2 }],
+    ['B = 3', '', { 'c.B ≡ J': 3 }],
+    ['C = A + B', '', { 'c.C ≡ K': 5 }],
+    ['X = C - 1', 'X is a local of the main program (not in COMMON), implicitly REAL.', { 'mn.X': '4.0' }],
+    ['CALL SUB1(X)', 'Y holds the address of X.', { 's1.Y': '→ X' }],
+    ['I = J * 3', 'I is A: 3 * 3 = 9.', { 'c.A ≡ I': 9 }],
+    ['J = K - 5 + FUN1(Y)', 'Call FUN1 with W = address of Y (so of X).', { 'f1.W': '→ X' }],
+    ['M = W * 5', '', { 'f1.M': 20 }],
+    ['FUN1 = M + 2', '', { 'f1.FUN1': 22 }],
+    ['J = K - 5 + FUN1(Y)', 'J = 5 - 5 + 22 = 22. J is B.', { 'c.B ≡ J': 22 }],
+    ['PRINT *, I, J, K, Y', '', { out: '9 22 5 4.0' }],
+    ['PRINT *, A, B, C, X', '', { out: '9 22 5 4.0' }]
+   ] },
+ { t: 'mc', src: 'Practice Sheet Q17', q: 'Why can\'t FUN1 call itself in FORTRAN 77?', c: ['It has one fixed AR, so a recursive call would overwrite its own parameters and return address', 'FORTRAN has no CALL statement for functions', 'COMMON blocks forbid it', 'Functions cannot have parameters'], ex: 'No stack, no second frame. The return address of the first call would be lost.' },
+ { t: 'mc', src: 'Slides', q: 'What is the order of the static memory layout?', c: ['COMMON area, AR of main, AR of S1, AR of S2 ... (code stored separately)', 'Code, then a stack of ARs growing per call', 'AR of S2, AR of S1, main, COMMON', 'Heap, then stack, then COMMON'], ex: 'One fixed area per subprogram, plus the shared COMMON area. It is not a call stack.' },
+ { t: 'mc', src: 'Practice Sheet', q: 'An **advantage** of fully static allocation:', c: ['Fast, direct access to fixed addresses', 'Supports recursion', 'Reuses memory after each return', 'Supports nested procedures'], ex: 'Addresses are known at load time, so there is no allocation or indirect access cost.' }
+]});
+
+/* ---------- 10 Stack Tower ---------- */
+const FACT = `int Fact(int n) {
+  if (n <= 1) return 1;
+  else return n * Fact(n - 1);
+}
+void Main() {
+  int value;
+  value = Fact(3);
+}`;
+const MULT = `int mult(int a, int b) {
+  if (b == 0) return 0;
+  return a + mult(a, b - 1);
+}
+void main() {
+  int result;
+  result = mult(5, 3);
+}`;
+const POW = `int power(int base, int exp) {
+  if (exp == 0) return 1;
+  else return base * power(base, exp - 1);
+}
+begin
+  base = 4;
+  exp = 3;
+  result = power(base, exp);
+  write(result);
+end.`;
+const FACT4 = `int fact(int n) {
+  if (n >= 1) return n * fact(n - 1);
+  else return 1;
+}
+write(fact(4));`;
+const DS = ['—', 'AR0', 'AR1', 'AR2', 'AR3', 'AR4', 'AR5'];
+S.push({ id: 'stack', name: 'Stack Tower', topic: 'Activation records and recursion', color: '#6cb8ff',
+brief: [
+  'Semi-dynamic (stack-based): **every call pushes a new activation record**, and it pops on return (last in, first out). Recursion works.',
+  'AR fields: **RA** (where the caller resumes), **DCP** (dynamic chain: the caller\'s AR, "who called me?"), **SCP** (static chain: the lexical parent\'s AR, "where was I declared?"), **STP** (next free stack location), parameters, locals and temporaries.',
+  '**CEP** (current environment pointer) points to the AR that is running now.',
+  'Main\'s DCP and SCP are "—". A function declared at the top level has SCP = AR0 on every call, even recursive ones.'
+],
+qs: [
+ { t: 'mc', src: 'Slides', q: 'The **DCP** (dynamic chain pointer) points to:', c: ['The caller\'s activation record', 'The lexical parent\'s activation record', 'The next free stack location', 'The code of the procedure'], ex: 'DCP = "who called me?". It is used to restore the caller on return.' },
+ { t: 'mc', src: 'Slides', q: 'The **SCP** (static chain pointer) points to:', c: ['The AR of the lexical (defining) parent', 'The caller\'s AR', 'The return address', 'The top of the stack'], ex: 'SCP = "where was I declared?". Non-local names are looked up along it under static scoping.' },
+ { t: 'mc', src: 'Slides', q: 'What does the **RA** field hold?', c: ['The address of the instruction where the caller resumes', 'The value being returned', 'The caller\'s AR', 'The size of the AR'], ex: 'Return address: where execution continues in the caller after this call finishes.' },
+ { t: 'ar', src: 'Slides (Fact example)', q: 'Build the stack at the deepest point of `Fact(3)`: fill DCP, SCP and the value each call returns.', code: FACT,
+   cols: [{ k: 'DCP', o: DS.slice(0, 5) }, { k: 'SCP', o: DS.slice(0, 5) }, { k: 'returns' }],
+   rows: [
+    { ar: 'AR0', who: 'Main', fixed: { DCP: '—', SCP: '—', returns: '—' } },
+    { ar: 'AR1', who: 'Fact(3)', v: { DCP: 'AR0', SCP: 'AR0', returns: '6' } },
+    { ar: 'AR2', who: 'Fact(2)', v: { DCP: 'AR1', SCP: 'AR0', returns: '2' } },
+    { ar: 'AR3', who: 'Fact(1)', v: { DCP: 'AR2', SCP: 'AR0', returns: '1' } }],
+   ex: 'Each call\'s DCP is the AR that called it. Fact is declared at the top level, so every Fact AR has SCP = AR0.',
+   tr: [
+    ['value = Fact(3);', 'Main runs in AR0.', { push: 'm:AR0 · Main', 'm.value': '?' }],
+    ['value = Fact(3);', 'Push AR1. DCP = AR0 (caller). SCP = AR0 (Fact is declared at the top).', { push: 'f1:AR1 · Fact(3)', 'f1.RA': 'Main', 'f1.DCP': 'AR0', 'f1.SCP': 'AR0', 'f1.n': 3 }],
+    ['else return n * Fact(n - 1);', 'n > 1: call Fact(2). Push AR2, DCP = AR1, SCP still AR0.', { push: 'f2:AR2 · Fact(2)', 'f2.RA': 'after Fact(n-1)', 'f2.DCP': 'AR1', 'f2.SCP': 'AR0', 'f2.n': 2 }],
+    ['else return n * Fact(n - 1);', 'Call Fact(1): push AR3. CEP points at AR3.', { push: 'f3:AR3 · Fact(1)', 'f3.RA': 'after Fact(n-1)', 'f3.DCP': 'AR2', 'f3.SCP': 'AR0', 'f3.n': 1 }],
+    ['if (n <= 1) return 1;', 'Base case: return 1.', { 'f3.returns': 1 }],
+    ['else return n * Fact(n - 1);', 'AR3 pops. AR2 computes 2 * 1.', { pop: 'f3', 'f2.returns': 2 }],
+    ['else return n * Fact(n - 1);', 'AR2 pops. AR1 computes 3 * 2.', { pop: 'f2', 'f1.returns': 6 }],
+    ['value = Fact(3);', 'AR1 pops. value = 6.', { pop: 'f1', 'm.value': 6 }]
+   ] },
+ { t: 'ar', src: 'Practice Sheet Q18', q: 'Build the stack for `mult(5, 3)` at its deepest point.', code: MULT,
+   cols: [{ k: 'DCP', o: DS.slice(0, 6) }, { k: 'SCP', o: DS.slice(0, 6) }, { k: 'returns' }],
+   rows: [
+    { ar: 'AR0', who: 'main', fixed: { DCP: '—', SCP: '—', returns: '—' } },
+    { ar: 'AR1', who: 'mult(5,3)', v: { DCP: 'AR0', SCP: 'AR0', returns: '15' } },
+    { ar: 'AR2', who: 'mult(5,2)', v: { DCP: 'AR1', SCP: 'AR0', returns: '10' } },
+    { ar: 'AR3', who: 'mult(5,1)', v: { DCP: 'AR2', SCP: 'AR0', returns: '5' } },
+    { ar: 'AR4', who: 'mult(5,0)', v: { DCP: 'AR3', SCP: 'AR0', returns: '0' } }],
+   ex: 'Four mult ARs. The base case returns 0, then 5 + 0, 5 + 5, 5 + 10. result = 15.',
+   tr: [
+    ['result = mult(5, 3);', '', { push: 'm:AR0 · main', 'm.result': '?' }],
+    ['result = mult(5, 3);', 'Push AR1: DCP AR0, SCP AR0.', { push: 'a1:AR1 · mult(5,3)', 'a1.DCP': 'AR0', 'a1.SCP': 'AR0', 'a1.a': 5, 'a1.b': 3 }],
+    ['return a + mult(a, b - 1);', 'Push AR2.', { push: 'a2:AR2 · mult(5,2)', 'a2.DCP': 'AR1', 'a2.SCP': 'AR0', 'a2.a': 5, 'a2.b': 2 }],
+    ['return a + mult(a, b - 1);', 'Push AR3.', { push: 'a3:AR3 · mult(5,1)', 'a3.DCP': 'AR2', 'a3.SCP': 'AR0', 'a3.a': 5, 'a3.b': 1 }],
+    ['return a + mult(a, b - 1);', 'Push AR4. CEP points here when the base case runs.', { push: 'a4:AR4 · mult(5,0)', 'a4.DCP': 'AR3', 'a4.SCP': 'AR0', 'a4.a': 5, 'a4.b': 0 }],
+    ['if (b == 0) return 0;', '', { 'a4.returns': 0 }],
+    ['return a + mult(a, b - 1);', '5 + 0.', { pop: 'a4', 'a3.returns': 5 }],
+    ['return a + mult(a, b - 1);', '5 + 5.', { pop: 'a3', 'a2.returns': 10 }],
+    ['return a + mult(a, b - 1);', '5 + 10.', { pop: 'a2', 'a1.returns': 15 }],
+    ['result = mult(5, 3);', '', { pop: 'a1', 'm.result': 15 }]
+   ] },
+ { t: 'mc', src: 'Practice Sheet Q18', q: 'When `mult`\'s base case runs, which AR does **CEP** point to?', c: ['AR4', 'AR0', 'AR1', 'AR3'], ex: 'CEP points to the AR currently executing: the deepest one, mult(5,0) in AR4.' },
+ { t: 'out', src: 'Week 11 activity Q1', q: 'Hand-simulate `power(4, 3)`.', code: POW, lines: [['result written', '64'], ['power ARs on the stack at the deepest point', '4']],
+   ex: 'power(4,3), power(4,2), power(4,1), power(4,0) are all live at once. Returns 1, 4, 16, 64.',
+   tr: [
+    ['base = 4;', '', { push: 'm:AR0 · main', 'm.base': 4 }],
+    ['exp = 3;', '', { 'm.exp': 3 }],
+    ['result = power(base, exp);', '', { push: 'p1:AR1 · power(4,3)', 'p1.DCP': 'AR0', 'p1.SCP': 'AR0' }],
+    ['else return base * power(base, exp - 1);', '', { push: 'p2:AR2 · power(4,2)', 'p2.DCP': 'AR1', 'p2.SCP': 'AR0' }],
+    ['else return base * power(base, exp - 1);', '', { push: 'p3:AR3 · power(4,1)', 'p3.DCP': 'AR2', 'p3.SCP': 'AR0' }],
+    ['else return base * power(base, exp - 1);', 'Deepest point: 4 power ARs.', { push: 'p4:AR4 · power(4,0)', 'p4.DCP': 'AR3', 'p4.SCP': 'AR0' }],
+    ['if (exp == 0) return 1;', '', { 'p4.returns': 1 }],
+    ['else return base * power(base, exp - 1);', '4 * 1', { pop: 'p4', 'p3.returns': 4 }],
+    ['else return base * power(base, exp - 1);', '4 * 4', { pop: 'p3', 'p2.returns': 16 }],
+    ['else return base * power(base, exp - 1);', '4 * 16', { pop: 'p2', 'p1.returns': 64 }],
+    ['result = power(base, exp);', '', { pop: 'p1', 'm.result': 64 }],
+    ['write(result);', '', { out: '64' }]
+   ] },
+ { t: 'out', src: 'Activation Record Hand-Sim Q3', q: 'Careful with the test: `n >= 1`.', code: FACT4, lines: [['written', '24'], ['fact ARs on the stack at the deepest point', '5']],
+   ex: 'The recursion only stops at fact(0), so fact(4), fact(3), fact(2), fact(1) and fact(0) are all live together: 5 ARs. 4 * 3 * 2 * 1 * 1 = 24.',
+   tr: [
+    ['write(fact(4));', '', { push: ['m:AR0 · main', 'f4:AR1 · fact(4)'], 'f4.DCP': 'AR0', 'f4.SCP': 'AR0' }],
+    ['if (n >= 1) return n * fact(n - 1);', '4 >= 1, so recurse.', { push: 'f3:AR2 · fact(3)', 'f3.DCP': 'AR1', 'f3.SCP': 'AR0' }],
+    ['if (n >= 1) return n * fact(n - 1);', '', { push: 'f2:AR3 · fact(2)', 'f2.DCP': 'AR2', 'f2.SCP': 'AR0' }],
+    ['if (n >= 1) return n * fact(n - 1);', '', { push: 'f1:AR4 · fact(1)', 'f1.DCP': 'AR3', 'f1.SCP': 'AR0' }],
+    ['if (n >= 1) return n * fact(n - 1);', '1 >= 1 is still true! One more call.', { push: 'f0:AR5 · fact(0)', 'f0.DCP': 'AR4', 'f0.SCP': 'AR0' }],
+    ['else return 1;', 'Base case at n = 0. Five fact ARs are on the stack.', { 'f0.returns': 1 }],
+    ['if (n >= 1) return n * fact(n - 1);', '1 * 1', { pop: 'f0', 'f1.returns': 1 }],
+    ['if (n >= 1) return n * fact(n - 1);', '2 * 1', { pop: 'f1', 'f2.returns': 2 }],
+    ['if (n >= 1) return n * fact(n - 1);', '3 * 2', { pop: 'f2', 'f3.returns': 6 }],
+    ['if (n >= 1) return n * fact(n - 1);', '4 * 6', { pop: 'f3', 'f4.returns': 24 }],
+    ['write(fact(4));', '', { pop: 'f4', out: '24' }]
+   ] },
+ { t: 'mc', src: 'Slides', q: 'The **STP** field holds:', c: ['The next free stack location (just past this AR)', 'The caller\'s AR', 'The lexical parent\'s AR', 'The return value'], ex: 'STP points outside the current frame, to where the next AR would be pushed.' }
+]});
+
+/* ---------- 11 Chain Links ---------- */
+const EX2 = `Program Ex2;
+Integer a, b, c;
+Procedure P;
+  Integer c;
+{
+  c = 6;
+  b = a * c;
+  write(a, b, c);
+}
+Procedure Q;
+  Integer a;
+{
+  a = 2;
+  c = 7;
+  P;
+  write(a, b, c);
+}
+{
+  a = 4;
+  b = 5;
+  c = 9;
+  write(a, b, c);
+  Q;
+  write(a, b, c);
+}`;
+const HQ5 = `program ex2(input, output);
+var a, b, c: integer;
+procedure p;
+var c: integer;
+begin
+  c := 6;
+  b := a * c;
+  writeln(a, b, c);
+end; {p}
+procedure q;
+var a: integer;
+  procedure r;
+  var c: integer;
+  begin
+    c := 7;
+    p;
+    writeln(a, b, c);
+  end; {r}
+begin
+  a := 4;
+  b := 5;
+  r;
+  writeln(a, b, c)
+end; {q}
+begin
+  a := 1; b := 2; c := 3;
+  q;
+  writeln(a, b, c);
+end.`;
+const Q19 = `program ex;
+var a, b, c : integer;
+  procedure p;
+  var b : integer;
+  begin
+    b := a + c;
+    c := b * 2;
+    writeln(a, b, c)
+  end;
+  procedure q;
+  var a : integer;
+    procedure r;
+    var c : integer;
+    begin
+      c := a + 1;
+      p;
+      writeln(a, b, c)
+    end;
+  begin
+    a := 5;
+    b := 7;
+    r;
+    writeln(a, b, c)
+  end;
+begin
+  a := 1; b := 2; c := 3;
+  q;
+  writeln(a, b, c)
+end.`;
+S.push({ id: 'chain', name: 'Chain Links', topic: 'Nested procedures: static vs dynamic chain', color: '#a6ff4d',
+brief: [
+  'Rule of thumb: **DCP follows the call order. SCP follows the source-code nesting.**',
+  'Under **static scoping**, a name not declared locally is found by following the **SCP**: in the AR of the procedure that encloses this one in the source.',
+  'A local declaration **shadows** the outer one with the same name.',
+  'A procedure declared in main but called from deep inside others still has **SCP = AR0**.'
+],
+qs: [
+ { t: 'out', src: 'Activation Record Hand-Sim Q1', q: 'Static scoping. Give the four lines written.', code: EX2, lines: [['line 1 (main)', '4 5 9'], ['line 2 (P)', '4 24 6'], ['line 3 (Q)', '2 24 7'], ['line 4 (main)', '4 24 7']],
+   ex: 'Q\'s a = 2 is local. c = 7 hits the global c. P\'s c = 6 is local, and P\'s a follows the SCP to main (a = 4), so b = 24. Q then prints its own a (2), global b (24) and global c (7).',
+   tr: [
+    ['a = 4;', 'AR0 holds the globals.', { push: 'm:AR0 · main', 'm.a': 4 }],
+    ['b = 5;', '', { 'm.b': 5 }],
+    ['c = 9;', '', { 'm.c': 9 }],
+    ['write(a, b, c);@3', '', { out: '4 5 9' }],
+    ['Q;', 'Push AR1 for Q. DCP = AR0, SCP = AR0.', { push: 'q:AR1 · Q', 'q.DCP': 'AR0', 'q.SCP': 'AR0', 'q.a': '?' }],
+    ['a = 2;', 'Q declares its own a.', { 'q.a': 2 }],
+    ['c = 7;', 'No c in Q: follow SCP to AR0.', { 'm.c': 7 }],
+    ['P;', 'Push AR2 for P. DCP = AR1 (Q called it). SCP = AR0 (P is declared in main).', { push: 'p:AR2 · P', 'p.DCP': 'AR1', 'p.SCP': 'AR0', 'p.c': '?' }],
+    ['c = 6;', 'P\'s own c.', { 'p.c': 6 }],
+    ['b = a * c;', 'a via SCP is main\'s a = 4, not Q\'s! b = 4 * 6.', { 'm.b': 24 }],
+    ['write(a, b, c);@1', '', { out: '4 24 6' }],
+    ['write(a, b, c);@2', 'P pops. Q prints its a, global b, global c.', { pop: 'p', out: '2 24 7' }],
+    ['write(a, b, c);@4', 'Q pops.', { pop: 'q', out: '4 24 7' }]
+   ] },
+ { t: 'mc', src: 'Activation Record Hand-Sim Q1', q: 'Same Ex2 program, but under **dynamic** scoping. What does P write?', code: EX2, c: ['2 12 6', '4 24 6', '2 24 6', '4 12 6'],
+   ex: 'Dynamic scoping looks up names along the DCP (the caller chain). P\'s caller Q has a = 2, so b = 2 * 6 = 12.' },
+ { t: 'ar', src: 'Activation Record Hand-Sim Q5', q: 'Static scoping. Fill in DCP and SCP for each AR at the moment p is running.', code: HQ5,
+   cols: [{ k: 'DCP', o: DS.slice(0, 5) }, { k: 'SCP', o: DS.slice(0, 5) }],
+   rows: [
+    { ar: 'AR0', who: 'main', fixed: { DCP: '—', SCP: '—' } },
+    { ar: 'AR1', who: 'q', v: { DCP: 'AR0', SCP: 'AR0' } },
+    { ar: 'AR2', who: 'r', v: { DCP: 'AR1', SCP: 'AR1' } },
+    { ar: 'AR3', who: 'p', v: { DCP: 'AR2', SCP: 'AR0' } }],
+   ex: 'r is nested inside q, so its SCP is q\'s AR1. p is declared in main, so its SCP is AR0 even though r called it. That is the "important!" note on the slide.' },
+ { t: 'out', src: 'Activation Record Hand-Sim Q5 / Slides', q: 'Static scoping. Give the four lines written.', code: HQ5, lines: [['p', '1 6 6'], ['r', '4 6 7'], ['q', '4 6 3'], ['main', '1 6 3']],
+   ex: 'p uses main\'s a (1) through its SCP, so global b = 6. r prints q\'s a (4), the global b (6) and its own c (7). q prints its a (4), b (6) and the global c (3).',
+   tr: [
+    ['a := 1; b := 2; c := 3;', '', { push: 'm:AR0 · main', 'm.a': 1, 'm.b': 2, 'm.c': 3 }],
+    ['q;', 'Push q: DCP AR0, SCP AR0.', { push: 'q:AR1 · q', 'q.DCP': 'AR0', 'q.SCP': 'AR0', 'q.a': '?' }],
+    ['a := 4;', 'q\'s own a shadows main\'s a.', { 'q.a': 4 }],
+    ['b := 5;', 'No b in q: global.', { 'm.b': 5 }],
+    ['r;', 'Push r: DCP AR1, SCP AR1 (r is nested in q).', { push: 'r:AR2 · r', 'r.DCP': 'AR1', 'r.SCP': 'AR1', 'r.c': '?' }],
+    ['c := 7;', '', { 'r.c': 7 }],
+    ['p;', 'Push p: DCP AR2 (r called it), SCP AR0 (declared in main).', { push: 'p:AR3 · p', 'p.DCP': 'AR2', 'p.SCP': 'AR0', 'p.c': '?' }],
+    ['c := 6;', '', { 'p.c': 6 }],
+    ['b := a * c;', 'a via SCP = main\'s a = 1. Global b = 1 * 6.', { 'm.b': 6 }],
+    ['writeln(a, b, c)@1', '', { out: '1 6 6' }],
+    ['writeln(a, b, c)@2', 'Back in r: a via SCP is q\'s 4, b global 6, c is r\'s 7.', { pop: 'p', out: '4 6 7' }],
+    ['writeln(a, b, c)@3', 'Back in q: its a = 4, b = 6, global c = 3.', { pop: 'r', out: '4 6 3' }],
+    ['writeln(a, b, c)@4', '', { pop: 'q', out: '1 6 3' }]
+   ] },
+ { t: 'out', src: 'Practice Sheet Q19', q: 'Static scoping. Give the four output lines.', code: Q19, lines: [['p', '1 4 8'], ['r', '5 7 6'], ['q', '5 7 8'], ['main', '1 7 8']],
+   ex: 'q sets its own a = 5 and the global b = 7. r sets its c = q.a + 1 = 6. p (declared in main) uses global a = 1 and global c = 3, so its local b = 4, and global c = 8.',
+   tr: [
+    ['a := 1; b := 2; c := 3;', '', { push: 'm:AR0 · main', 'm.a': 1, 'm.b': 2, 'm.c': 3 }],
+    ['q;', '', { push: 'q:AR1 · q', 'q.DCP': 'AR0', 'q.SCP': 'AR0', 'q.a': '?' }],
+    ['a := 5;', '', { 'q.a': 5 }],
+    ['b := 7;', 'Global b.', { 'm.b': 7 }],
+    ['r;', 'r is nested in q: SCP = AR1.', { push: 'r:AR2 · r', 'r.DCP': 'AR1', 'r.SCP': 'AR1', 'r.c': '?' }],
+    ['c := a + 1;', 'a via SCP = q\'s a = 5.', { 'r.c': 6 }],
+    ['p;', 'p is declared in main: SCP = AR0, DCP = AR2.', { push: 'p:AR3 · p', 'p.DCP': 'AR2', 'p.SCP': 'AR0', 'p.b': '?' }],
+    ['b := a + c;', 'Global a (1) + global c (3) into p\'s own b.', { 'p.b': 4 }],
+    ['c := b * 2;', 'Global c = 4 * 2.', { 'm.c': 8 }],
+    ['writeln(a, b, c)@1', '', { out: '1 4 8' }],
+    ['writeln(a, b, c)@2', 'r: q.a 5, global b 7, r.c 6.', { pop: 'p', out: '5 7 6' }],
+    ['writeln(a, b, c)@3', 'q: q.a 5, global b 7, global c 8.', { pop: 'r', out: '5 7 8' }],
+    ['writeln(a, b, c)@4', '', { pop: 'q', out: '1 7 8' }]
+   ] },
+ { t: 'mc', src: 'Practice Sheet Q19', q: 'In Q19, why is p\'s SCP different from its DCP?', code: Q19, c: ['DCP is who called p (r, AR2); SCP is where p was declared (main, AR0)', 'They are always different', 'SCP points to q because q is the oldest caller', 'DCP points to main because main started the program'], ex: 'Static scoping resolves names through the SCP, so p sees main\'s variables, not r\'s or q\'s.' }
+]});
+
+/* ---------- 12 Closure Core ---------- */
+const EX3 = `program ex3(input, output);
+var x, y : integer;
+procedure para(a : integer; var b : integer;
+               procedure p(var c : integer));
+var z : integer;
+begin
+  z := 20;
+  a := 30;
+  b := 40;
+  writeln(x, y, z);
+  p(z);
+  writeln(a, b, x, y, z);
+end; {para}
+procedure r(var d : integer);
+begin
+  x := 5;
+  y := 6;
+  d := 7;
+  writeln(x, y, d);
+end; {r}
+begin
+  x := 1;
+  y := 2;
+  para(x, y, r);
+  writeln(x, y);
+end.`;
+const Q20 = `program ex4;
+var x, y : integer;
+  procedure outer(a : integer; var b : integer;
+                  procedure f(var c : integer));
+  var z : integer;
+  begin
+    z := 10;
+    a := a + 1;
+    b := b + z;
+    f(z);
+    writeln(a, b, x, y, z)
+  end;
+  procedure g(var d : integer);
+  begin
+    x := x + d;
+    d := d - 1;
+    writeln(x, y, d)
+  end;
+begin
+  x := 2; y := 3;
+  outer(x, y, g);
+  writeln(x, y)
+end.`;
+S.push({ id: 'closure', name: 'Closure Core', topic: 'Procedures passed as parameters (closures)', color: '#ffb86b',
+brief: [
+  'A nested procedure needs its code **and** the environment it was defined in.',
+  '**Closure = <CEP, CIP>**: CEP is the defining environment, CIP points to the procedure\'s code.',
+  'A procedure passed as a parameter carries its closure. When it is called, its **SCP comes from the closure** (where it was declared), while its **DCP is whoever called it**.',
+  '`var` parameters in Pascal are pass by reference; plain ones are pass by value.'
+],
+qs: [
+ { t: 'mc', src: 'Slides', q: 'What is a **closure**?', c: ['<CEP, CIP>: the defining environment plus a pointer to the code', 'A copy of all global variables', 'The caller\'s AR plus its return address', 'A procedure with no parameters'], ex: 'Code alone is not enough for a nested procedure; it also needs the environment where it was defined.' },
+ { t: 'mc', src: 'Slides', q: 'In a closure, what does **CIP** point to?', c: ['The procedure\'s code to execute', 'The caller\'s AR', 'The next free stack slot', 'The COMMON area'], ex: 'CIP = current instruction pointer, the code part. CEP is the environment part.' },
+ { t: 'out', src: 'Activation Record Hand-Sim Q6 / Slides', q: 'Give the four lines written.', code: EX3, lines: [['line 1 (para)', '1 40 20'], ['line 2 (r)', '5 6 7'], ['line 3 (para)', '30 6 5 6 7'], ['line 4 (main)', '5 6']],
+   ex: 'a is a value copy (30 stays local). b is y by reference (40, then r sets y = 6). r is called through p with d aliasing para\'s z, so z becomes 7.',
+   tr: [
+    ['x := 1;', '', { push: 'm:AR0 · main', 'm.x': 1 }],
+    ['y := 2;', '', { 'm.y': 2 }],
+    ['para(x, y, r);', 'Push AR1. a = copy of x, b aliases y, p holds r\'s closure <AR0, r>.', { push: 'pa:AR1 · para', 'pa.DCP': 'AR0', 'pa.SCP': 'AR0', 'pa.a': 1, 'pa.b': '→ y', 'pa.p': '<AR0, r>', 'pa.z': '?' }],
+    ['z := 20;', '', { 'pa.z': 20 }],
+    ['a := 30;', 'Local copy only.', { 'pa.a': 30 }],
+    ['b := 40;', 'b is y.', { 'm.y': 40 }],
+    ['writeln(x, y, z);', '', { out: '1 40 20' }],
+    ['p(z);', 'Calls r through the closure. DCP = AR1 (para called it), SCP = AR0 (from the closure). d aliases para\'s z.', { push: 'r:AR2 · r (via p)', 'r.DCP': 'AR1', 'r.SCP': 'AR0', 'r.d': '→ z (AR1)' }],
+    ['x := 5;', '', { 'm.x': 5 }],
+    ['y := 6;', '', { 'm.y': 6 }],
+    ['d := 7;', 'd is para\'s z.', { 'pa.z': 7 }],
+    ['writeln(x, y, d);', '', { out: '5 6 7' }],
+    ['writeln(a, b, x, y, z);', 'r pops.', { pop: 'r', out: '30 6 5 6 7' }],
+    ['writeln(x, y);', 'para pops.', { pop: 'pa', out: '5 6' }]
+   ] },
+ { t: 'ar', src: 'Slides', q: 'Fill in DCP and SCP while r is running (called as p(z) inside para).', code: EX3,
+   cols: [{ k: 'DCP', o: DS.slice(0, 4) }, { k: 'SCP', o: DS.slice(0, 4) }],
+   rows: [
+    { ar: 'AR0', who: 'main', fixed: { DCP: '—', SCP: '—' } },
+    { ar: 'AR1', who: 'para', v: { DCP: 'AR0', SCP: 'AR0' } },
+    { ar: 'AR2', who: 'r (via p)', v: { DCP: 'AR1', SCP: 'AR0' } }],
+   ex: 'para called r, so r\'s DCP = AR1. But r was declared in main, and its closure carries CEP = AR0, so its SCP = AR0.' },
+ { t: 'out', src: 'Practice Sheet Q20', q: 'Give the three output lines.', code: Q20, lines: [['g', '12 13 9'], ['outer', '3 13 12 13 9'], ['main', '12 13']],
+   ex: 'z = 10, a = 3 (local copy), y = 3 + 10 = 13. In g, x = 2 + 10 = 12 and d (which is z) = 9.',
+   tr: [
+    ['x := 2; y := 3;', '', { push: 'm:AR0 · main', 'm.x': 2, 'm.y': 3 }],
+    ['outer(x, y, g);', 'a = copy of x, b aliases y, f holds g\'s closure <AR0, g>.', { push: 'o:AR1 · outer', 'o.DCP': 'AR0', 'o.SCP': 'AR0', 'o.a': 2, 'o.b': '→ y', 'o.f': '<AR0, g>', 'o.z': '?' }],
+    ['z := 10;', '', { 'o.z': 10 }],
+    ['a := a + 1;', '', { 'o.a': 3 }],
+    ['b := b + z;', 'y = 3 + 10.', { 'm.y': 13 }],
+    ['f(z);', 'Call g through f. DCP AR1, SCP AR0 (from the closure). d aliases z.', { push: 'g:AR2 · g (via f)', 'g.DCP': 'AR1', 'g.SCP': 'AR0', 'g.d': '→ z (AR1)' }],
+    ['x := x + d;', '2 + 10.', { 'm.x': 12 }],
+    ['d := d - 1;', 'z = 9.', { 'o.z': 9 }],
+    ['writeln(x, y, d)', '', { out: '12 13 9' }],
+    ['writeln(a, b, x, y, z)', '', { pop: 'g', out: '3 13 12 13 9' }],
+    ['writeln(x, y)', '', { pop: 'o', out: '12 13' }]
+   ] },
+ { t: 'mc', src: 'Practice Sheet Q20', q: 'In Q20, what is stored in outer\'s parameter **f**?', code: Q20, c: ['A closure <CEP = AR0, CIP = g\'s code>', 'A copy of g\'s code only', 'A pointer to outer\'s own AR', 'The value g returns'], ex: 'f carries g\'s defining environment (AR0) plus its code. That is why g\'s SCP is AR0 even though outer (AR1) calls it.' },
+ { t: 'mc', src: 'Slides', q: 'In ex3, `b` is declared `var b : integer`. What does b hold during para?', code: EX3, c: ['A reference to main\'s y', 'A copy of y\'s value', 'A thunk for y', 'Nothing until para returns'], ex: 'Pascal var parameters are pass by reference, so b = 40 writes y immediately.' }
+]});
+
+/* ---------- 13 BOSS ---------- */
+const BH = `int k;
+int m[4];
+void h(int x, int y) {
+  x = x + y;
+  k = k + 1;
+  y = x * 2;
+}
+int main() {
+  m[1] = 1; m[2] = 2; m[3] = 3;
+  k = 1;
+  h(k, m[k]);
+  cout << k << " " << m[1] << " " << m[2] << " " << m[3];
+}`;
+const BHpre = [['m[1] = 1; m[2] = 2; m[3] = 3;', '', { push: 'm:globals', 'm.m[1]': 1, 'm.m[2]': 2, 'm.m[3]': 3 }], ['k = 1;', '', { 'm.k': 1 }]];
+const BN = `program boss;
+var n, t : integer;
+  procedure show;
+  begin
+    writeln(n, t)
+  end;
+  procedure outer;
+  var n : integer;
+    procedure inner;
+    var t : integer;
+    begin
+      t := n * 3;
+      show;
+      writeln(n, t)
+    end;
+  begin
+    n := 4;
+    t := 1;
+    inner
+  end;
+begin
+  n := 2; t := 5;
+  outer;
+  writeln(n, t)
+end.`;
+const BG = `int g(int a, int b) {
+  if (a < b) return a;
+  return g(a - b, b) + 1;
+}
+void main() {
+  int r;
+  r = g(17, 5);
+}`;
+const BC = `program clo;
+var v : integer;
+  procedure run(procedure f(var c : integer); var w : integer);
+  var v : integer;
+  begin
+    v := 100;
+    f(w);
+    writeln(v, w)
+  end;
+  procedure add(var c : integer);
+  begin
+    v := v + c;
+    c := v * 2
+  end;
+begin
+  v := 3;
+  run(add, v);
+  writeln(v)
+end.`;
+const BF = `PROGRAM P
+INTEGER X, Y
+COMMON X, Y
+X = 3
+Y = 4
+CALL S(X)
+PRINT *, X, Y
+END
+
+SUBROUTINE S(Q)
+INTEGER Q, M, N
+COMMON M, N
+Q = Q + N
+N = M * 2
+RETURN
+END`;
+S.push({ id: 'boss', name: 'Kernel Panic', topic: 'Final boss: new problems, every topic', color: '#ff3b3b', hearts: 4, boss: true,
+brief: [
+  'Everything at once, on programs you have **not** seen. You get 4 hearts.',
+  'Tracing passing modes: globals table first, then copy / rename / copy back / substitute.',
+  'Stack questions: DCP = caller, SCP = where declared. Closures bring their SCP with them.',
+  'FORTRAN: one fixed AR each, COMMON is positional, parameters by reference.'
+],
+qs: [
+ { t: 'out', src: 'New', q: 'Both x and y use the same mechanism. Output for each?', code: BH, lines: four(['2 1 2 3', '3 6 2 3', '2 4 2 3', '3 1 2 6']),
+   ex: 'Reference: k = 1 + 1 = 2, k = 3, m[1] = 3 * 2 = 6. Value-result: locals x = 2, y = 4 copy back into k and m[1]. Name: k = k + m[k] = 2, k = 3, then y means m[3] = 3 * 2 = 6.',
+   tr: {
+    'by value': [...BHpre, ['h(k, m[k]);', 'x = 1, y = m[1] = 1.', { push: 'h:h', 'h.x': 1, 'h.y': 1 }], ['x = x + y;', '', { 'h.x': 2 }], ['k = k + 1;', '', { 'm.k': 2 }], ['y = x * 2;', '', { 'h.y': 4 }], ['cout <<', '', { pop: 'h', out: '2 1 2 3' }]],
+    'by reference': [...BHpre, ['h(k, m[k]);', 'x aliases k, y aliases m[1].', { push: 'h:h', 'h.x': '→ k', 'h.y': '→ m[1]' }], ['x = x + y;', 'k = 1 + 1.', { 'm.k': 2 }], ['k = k + 1;', '', { 'm.k': 3 }], ['y = x * 2;', 'm[1] = k * 2 = 6.', { 'm.m[1]': 6 }], ['cout <<', '', { pop: 'h', out: '3 6 2 3' }]],
+    'by value-result': [...BHpre, ['h(k, m[k]);', 'Copy in x = 1, y = 1. Targets: k, m[1].', { push: 'h:h', 'h.x': 1, 'h.y': 1 }], ['x = x + y;', '', { 'h.x': 2 }], ['k = k + 1;', 'Global k changes live.', { 'm.k': 2 }], ['y = x * 2;', '', { 'h.y': 4 }], ['}', 'Copy out: k = 2, m[1] = 4.', { 'm.k': 2, 'm.m[1]': 4, pop: 'h' }], ['cout <<', '', { out: '2 4 2 3' }]],
+    'by name': [...BHpre, ['h(k, m[k]);', 'x means k, y means m[k].', { push: 'h:h', 'h.x': '≡ k', 'h.y': '≡ m[k]' }], ['x = x + y;', 'k := k + m[k] = 1 + m[1] = 2.', { 'm.k': 2 }], ['k = k + 1;', '', { 'm.k': 3 }], ['y = x * 2;', 'm[k] := k * 2 with k = 3: m[3] = 6.', { 'm.m[3]': 6 }], ['cout <<', '', { pop: 'h', out: '3 1 2 6' }]]
+   } },
+ { t: 'ar', src: 'New', q: 'Static scoping. Fill in DCP and SCP while `show` is running.', code: BN,
+   cols: [{ k: 'DCP', o: DS.slice(0, 5) }, { k: 'SCP', o: DS.slice(0, 5) }],
+   rows: [
+    { ar: 'AR0', who: 'main', fixed: { DCP: '—', SCP: '—' } },
+    { ar: 'AR1', who: 'outer', v: { DCP: 'AR0', SCP: 'AR0' } },
+    { ar: 'AR2', who: 'inner', v: { DCP: 'AR1', SCP: 'AR1' } },
+    { ar: 'AR3', who: 'show', v: { DCP: 'AR2', SCP: 'AR0' } }],
+   ex: 'inner is nested in outer (SCP AR1). show is declared in main (SCP AR0) even though inner called it (DCP AR2).' },
+ { t: 'out', src: 'New', q: 'Static scoping. Give the three lines written.', code: BN, lines: [['show', '2 1'], ['inner', '4 12'], ['main', '2 1']],
+   ex: 'outer\'s n = 4 is local; t := 1 hits the global t. inner\'s t = outer.n * 3 = 12. show sees only globals: n = 2, t = 1.',
+   tr: [
+    ['n := 2; t := 5;', '', { push: 'm:AR0 · main', 'm.n': 2, 'm.t': 5 }],
+    ['outer;', '', { push: 'o:AR1 · outer', 'o.DCP': 'AR0', 'o.SCP': 'AR0', 'o.n': '?' }],
+    ['n := 4;', 'outer\'s own n.', { 'o.n': 4 }],
+    ['t := 1;', 'No t in outer: the global.', { 'm.t': 1 }],
+    ['inner', 'inner is nested in outer: SCP AR1.', { push: 'i:AR2 · inner', 'i.DCP': 'AR1', 'i.SCP': 'AR1', 'i.t': '?' }],
+    ['t := n * 3;', 'n via SCP = outer\'s 4.', { 'i.t': 12 }],
+    ['show;', 'show is declared in main: SCP AR0.', { push: 's:AR3 · show', 's.DCP': 'AR2', 's.SCP': 'AR0' }],
+    ['writeln(n, t)@1', 'Both names resolve in AR0: n = 2, t = 1.', { out: '2 1' }],
+    ['writeln(n, t)@2', 'inner: n from outer (4), its own t (12).', { pop: 's', out: '4 12' }],
+    ['writeln(n, t)@3', '', { pop: ['i', 'o'], out: '2 1' }]
+   ] },
+ { t: 'mc', src: 'New', q: 'Same program under **dynamic** scoping. What would `show` print?', code: BN, c: ['4 12', '2 1', '4 1', '2 12'], ex: 'Dynamic scoping follows the DCP: show\'s caller is inner (t = 12), whose caller is outer (n = 4).' },
+ { t: 'ar', src: 'New', q: 'Build the stack for `g(17, 5)` at its deepest point.', code: BG,
+   cols: [{ k: 'DCP', o: DS.slice(0, 6) }, { k: 'SCP', o: DS.slice(0, 6) }, { k: 'returns' }],
+   rows: [
+    { ar: 'AR0', who: 'main', fixed: { DCP: '—', SCP: '—', returns: '—' } },
+    { ar: 'AR1', who: 'g(17,5)', v: { DCP: 'AR0', SCP: 'AR0', returns: '5' } },
+    { ar: 'AR2', who: 'g(12,5)', v: { DCP: 'AR1', SCP: 'AR0', returns: '4' } },
+    { ar: 'AR3', who: 'g(7,5)', v: { DCP: 'AR2', SCP: 'AR0', returns: '3' } },
+    { ar: 'AR4', who: 'g(2,5)', v: { DCP: 'AR3', SCP: 'AR0', returns: '2' } }],
+   ex: 'g(2,5) hits the base case (2 < 5) and returns 2. Each frame below adds 1: 3, 4, 5. r = 5.' },
+ { t: 'out', src: 'New', q: 'Static scoping, closures. Give the two lines written.', code: BC, lines: [['run prints', '100 12'], ['main prints', '12']],
+   ex: 'add\'s closure has SCP = AR0, so its v is the global v (not run\'s 100). c aliases w, which aliases the global v: v = 3 + 3 = 6, then 12.',
+   tr: [
+    ['v := 3;', '', { push: 'm:AR0 · main', 'm.v': 3 }],
+    ['run(add, v);', 'f holds add\'s closure <AR0, add>. w aliases the global v.', { push: 'r:AR1 · run', 'r.DCP': 'AR0', 'r.SCP': 'AR0', 'r.f': '<AR0, add>', 'r.w': '→ v (AR0)', 'r.v': '?' }],
+    ['v := 100;', 'run\'s own local v.', { 'r.v': 100 }],
+    ['f(w);', 'Call add. DCP AR1, SCP AR0 from the closure. c → w → global v.', { push: 'a:AR2 · add (via f)', 'a.DCP': 'AR1', 'a.SCP': 'AR0', 'a.c': '→ v (AR0)' }],
+    ['v := v + c;', 'v via SCP is the GLOBAL v: 3 + 3.', { 'm.v': 6 }],
+    ['c := v * 2', 'c is the global v too: 6 * 2.', { 'm.v': 12 }],
+    ['writeln(v, w)', 'run\'s v (100), w = global v (12).', { pop: 'a', out: '100 12' }],
+    ['writeln(v)', '', { pop: 'r', out: '12' }]
+   ] },
+ { t: 'out', src: 'New', q: 'FORTRAN (by reference, positional COMMON). What does MAIN print?', code: BF, a: '7 14',
+   ex: 'Q aliases X, and M is also X. Q = 3 + 4 = 7 sets X. N = M * 2 = 14 sets Y.',
+   tr: [
+    ['PROGRAM P', 'Fixed areas at load time.', { push: ['s:AR S (fixed)', 'p:AR P (fixed)', 'c:COMMON area'], 'c.X ≡ M': '?', 'c.Y ≡ N': '?', 's.Q': '?' }],
+    ['X = 3', '', { 'c.X ≡ M': 3 }],
+    ['Y = 4', '', { 'c.Y ≡ N': 4 }],
+    ['CALL S(X)', 'Q holds the address of X. And COMMON makes M the same cell as X.', { 's.Q': '→ X' }],
+    ['Q = Q + N', 'X = 3 + 4.', { 'c.X ≡ M': 7 }],
+    ['N = M * 2', 'M is X (7). Y = 14.', { 'c.Y ≡ N': 14 }],
+    ['PRINT *, X, Y', '', { out: '7 14' }]
+   ] }
+]});
+
+return { stages: S, sim, findLine };
+})();
+</script>
+
+<script>
+(() => {
+const D = window.SM_DATA, ST = D.stages;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = s => esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- save ---------- */
+const KEY = 'stackminer-v1';
+let save = { xp: 0, best: {}, sound: true, all: false };
+function load() { try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) save = Object.assign(save, s); } catch (e) {} }
+function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} }
+
+/* ---------- progression ---------- */
+const need = L => 50 + 30 * L;
+function lvl(xp) { let L = 1, x = xp; while (x >= need(L)) { x -= need(L); L++; } return { L, into: x, need: need(L) }; }
+const RANKS = ['Null Pointer', 'Bit', 'Nibble', 'Byte', 'Word', 'Register', 'Pointer', 'Stack Frame', 'Return Address', 'Static Link', 'Dynamic Link', 'Closure', 'Thunk', 'Activation Wizard', 'Kernel', 'Stack Overlord'];
+const rank = L => RANKS[Math.min(L - 1, RANKS.length - 1)];
+const PICKS = [
+  { lv: 1, n: 'Copper Pick', c: '#d07a3c', p: 1 }, { lv: 3, n: 'Solder Pick', c: '#c9d2da', p: 1 },
+  { lv: 5, n: 'Silicon Pick', c: '#6cb8ff', p: 2 }, { lv: 8, n: 'Gold-Pin Pick', c: '#ffd34d', p: 2 },
+  { lv: 11, n: 'Fiber Pick', c: '#c27bff', p: 3 }, { lv: 14, n: 'Quantum Pick', c: '#5fffd2', p: 3 }];
+const pickFor = L => PICKS.filter(p => p.lv <= L).pop();
+const unlocked = i => save.all || i === 0 || (save.best[ST[i - 1].id] || 0) > 0;
+const TYPE = { mc: 'Multiple choice', out: 'Trace the output', ar: 'Build the stack' };
+const TAG = { mc: 'MC', out: 'OUT', ar: 'AR' };
+
+/* ---------- sound ---------- */
+let ac = null;
+function A() { if (!save.sound) return null; try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); return ac; } catch (e) { return null; } }
+function tone(f, d, type, v, f2, delay) { const a = A(); if (!a) return; const t = a.currentTime + (delay || 0); const o = a.createOscillator(), g = a.createGain(); o.type = type || 'square'; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d); g.gain.setValueAtTime(v || .05, t); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + d + .03); }
+function noise(d, v, freq, delay) { const a = A(); if (!a) return; const t = a.currentTime + (delay || 0); const n = Math.floor(a.sampleRate * d); const b = a.createBuffer(1, n, a.sampleRate); const ch = b.getChannelData(0); for (let i = 0; i < n; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = a.createBufferSource(); s.buffer = b; const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; const g = a.createGain(); g.gain.value = v; s.connect(f); f.connect(g); g.connect(a.destination); s.start(t); }
+const sfx = {
+  click: () => tone(660, .05, 'square', .03),
+  hit: () => { noise(.07, .14, 900); tone(150, .06, 'square', .04, 90); },
+  brk: () => { noise(.2, .16, 600); tone(240, .14, 'triangle', .06, 70); },
+  ok: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .09, 'square', .045, null, i * .06)),
+  bad: () => { tone(190, .28, 'sawtooth', .05, 70); noise(.15, .06, 300); },
+  step: () => tone(990, .03, 'square', .02),
+  coin: () => { tone(988, .06, 'square', .04); tone(1319, .14, 'square', .04, null, .06); },
+  up: () => [392, 523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .13, 'square', .05, null, i * .08)),
+  clear: () => [523, 523, 784, 659, 1047].forEach((f, i) => tone(f, .16, 'triangle', .07, null, i * .11)),
+  dead: () => [392, 330, 262, 196].forEach((f, i) => tone(f, .22, 'sawtooth', .05, null, i * .17))
+};
+
+/* ---------- pixel sprites ---------- */
+function mk(fn) { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); fn((a, b, w, h, col) => { x.fillStyle = col; x.fillRect(a, b, w, h); }); return c; }
+function rnd(seed) { let s = seed % 2147483646 + 1; return () => (s = s * 16807 % 2147483647) / 2147483647; }
+function chipSprite(seed, ore) {
+  return mk(p => {
+    const r = rnd(seed);
+    p(0, 0, 16, 16, '#11151a'); p(1, 1, 14, 14, '#2a3039'); p(1, 1, 14, 1, '#4a5360'); p(1, 1, 1, 14, '#3d4551'); p(1, 14, 14, 1, '#1a1f26'); p(14, 1, 1, 14, '#1e242c');
+    for (let i = 3; i < 14; i += 3) { p(i, 0, 1, 1, '#e5b247'); p(i, 15, 1, 1, '#a8792a'); p(0, i, 1, 1, '#e5b247'); p(15, i, 1, 1, '#a8792a'); }
+    if (!ore) { p(4, 4, 8, 8, '#20252c'); p(4, 4, 8, 1, '#38414c'); for (let k = 0; k < 5; k++) p(5 + Math.floor(r() * 6), 5 + Math.floor(r() * 6), 1, 1, '#434c58'); p(5, 10, 3, 1, '#3a424d'); }
+    else {
+      p(3, 3, 10, 10, '#0b0e12');
+      for (let yy = 0; yy < 3; yy++) for (let xx = 0; xx < 3; xx++) { const on = r() > .35 || (xx === 1 && yy === 1); p(4 + xx * 3, 4 + yy * 3, 2, 2, on ? ore : '#1c2530'); }
+      p(4, 4, 1, 1, '#ffffff');
+    }
+  });
+}
+const SOCKET = mk(p => { p(0, 0, 16, 16, '#0a2219'); p(0, 7, 16, 2, '#14432f'); p(7, 0, 2, 16, '#14432f'); p(6, 6, 4, 4, '#a8792a'); p(7, 7, 2, 2, '#e5b247'); p(1, 1, 14, 1, '#06150f'); p(1, 1, 1, 14, '#06150f'); });
+const CRACK = [null,
+  mk(p => { p(9, 3, 1, 3, '#000'); p(8, 6, 1, 2, '#000'); p(10, 5, 2, 1, '#000'); }),
+  mk(p => { p(9, 3, 1, 3, '#000'); p(8, 6, 1, 3, '#000'); p(10, 5, 2, 1, '#000'); p(4, 9, 3, 1, '#000'); p(6, 10, 1, 3, '#000'); p(12, 9, 1, 3, '#000'); }),
+  mk(p => { p(9, 2, 1, 4, '#000'); p(8, 6, 1, 4, '#000'); p(10, 5, 3, 1, '#000'); p(3, 9, 4, 1, '#000'); p(6, 10, 1, 4, '#000'); p(12, 8, 1, 5, '#000'); p(4, 4, 2, 1, '#000'); p(11, 12, 3, 1, '#000'); })];
+function botSprite(eye, blink) {
+  return mk(p => {
+    p(7, 0, 2, 1, '#ff4f5e'); p(8, 1, 1, 2, '#9aa5ad');
+    p(3, 3, 10, 7, '#cfd8dc'); p(3, 3, 10, 1, '#f2f6f8'); p(12, 3, 1, 7, '#9aa5ad'); p(4, 4, 8, 5, '#0b241b');
+    if (blink) { p(5, 6, 2, 1, eye); p(9, 6, 2, 1, eye); } else { p(5, 5, 2, 2, eye); p(9, 5, 2, 2, eye); }
+    p(6, 8, 4, 1, eye);
+    p(4, 10, 8, 4, '#9aa5ad'); p(4, 10, 8, 1, '#cfd8dc'); p(7, 11, 2, 1, '#ffd34d');
+    p(3, 14, 10, 2, '#3b434e'); p(4, 15, 1, 1, '#151a20'); p(7, 15, 1, 1, '#151a20'); p(10, 15, 1, 1, '#151a20');
+  });
+}
+function pickSprite(c) { return mk(p => { for (let i = 0; i < 9; i++) p(3 + i, 13 - i, 2, 1, i < 2 ? '#5a3a1b' : '#8a5a2b'); p(5, 2, 3, 1, c); p(8, 2, 2, 2, c); p(10, 3, 2, 2, c); p(11, 5, 2, 2, c); p(12, 7, 1, 2, c); p(4, 3, 1, 1, c); p(5, 3, 1, 1, '#ffffff'); }); }
+
+const HEART = full => { const rows = ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...']; let r = ''; rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === 'X') r += `<rect x="${x}" y="${y}" width="1" height="1"/>`; })); return `<svg viewBox="0 0 7 6" shape-rendering="crispEdges" fill="${full ? '#ff4f5e' : '#3a2228'}" aria-hidden="true">${r}</svg>`; };
+const STAR = full => { const rows = ['..X..', '.XXX.', 'XXXXX', '.XXX.', '.X.X.']; let r = ''; rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === 'X') r += `<rect x="${x}" y="${y}" width="1" height="1"/>`; })); return `<svg viewBox="0 0 5 5" shape-rendering="crispEdges" fill="${full ? '#ffd34d' : '#2e3a33'}" aria-hidden="true">${r}</svg>`; };
+
+/* ---------- home ---------- */
+function drawBot(cv, scale) { const x = cv.getContext('2d'); const L = lvl(save.xp).L; const pk = pickFor(L); x.imageSmoothingEnabled = false; x.clearRect(0, 0, cv.width, cv.height); x.drawImage(botSprite('#5fffd2'), 0, 0, cv.width, cv.height); x.save(); x.translate(cv.width * .78, cv.height * .78); x.rotate(-.5); x.drawImage(pickSprite(pk.c), -cv.width * .2, -cv.height * .62, cv.width * .55, cv.height * .55); x.restore(); }
+function renderHome() {
+  const { L, into, need: nd } = lvl(save.xp);
+  $('#prank').textContent = `Lv ${L} · ${rank(L)}`;
+  $('#pxp').style.width = (into / nd * 100).toFixed(1) + '%';
+  $('#pxpt').textContent = `${into} / ${nd} XP to Lv ${L + 1}`;
+  const cleared = ST.filter(s => save.best[s.id]).length, stars = ST.reduce((a, s) => a + (save.best[s.id] || 0), 0);
+  $('#pstats').textContent = `${cleared}/${ST.length} chunks · ${stars}/${ST.length * 3} stars · ${save.xp} XP total`;
+  $('#ppicks').innerHTML = PICKS.map(p => `<span class="${p.lv <= L ? 'on' : ''}" title="Unlocks at Lv ${p.lv}">${p.lv <= L ? esc(p.n) : 'Lv ' + p.lv + ' ' + esc(p.n)}</span>`).join('');
+  const pb = $('#pbot'); pb.width = pb.height = 64; drawBot(pb);
+  $('#bsound').textContent = 'Sound: ' + (save.sound ? 'on' : 'off');
+  $('#ball').textContent = save.all ? 'All unlocked' : 'Unlock all';
+  let nextI = ST.findIndex((s, i) => unlocked(i) && !save.best[s.id]);
+  const rows = ST.map((s, i) => {
+    const u = unlocked(i), b = save.best[s.id] || 0;
+    const addr = '0x' + (i * 64).toString(16).toUpperCase().padStart(4, '0');
+    return `<button class="floor ${i === nextI ? 'next' : ''}" style="--c:${s.color}" data-stage="${i}" ${u ? '' : 'disabled'}>
+      <span class="addr">${addr}</span>
+      <span><span class="fname">${s.boss ? 'BOSS · ' : ''}${esc(s.name)}</span><br><span class="ftopic">${esc(s.topic)}</span></span>
+      <span class="fright"><span class="stars">${[1, 2, 3].map(k => STAR(k <= b)).join('')}</span><span>${u ? s.qs.length + ' ores' : 'LOCKED'}</span></span>
+    </button>`;
+  }).reverse().join('');
+  $('#tower').innerHTML = `<h2 class="px">THE MEMORY TOWER</h2>${rows}<div class="base">BEDROCK · main() · the stack grows up</div>`;
+}
+
+/* ---------- stage run ---------- */
+const COLS = 8, ROWS = 5;
+let run = null, S = 48, dpr = 1, screen = 'home', busy = false, attempt = 0;
+const cv = $('#cv'), cx = cv.getContext('2d');
+let bot = { x: 0, y: 0, tx: 0, ty: 0, sw: 0, blink: 0 }, parts = [], floats = [], shake = 0, hover = null, botImg = null, botBlink = null, pickImg = null;
+const chipImgs = [], oreImgs = {};
+
+function startStage(si) {
+  const st = ST[si]; attempt++;
+  const r = rnd(si * 7919 + attempt * 104729 + 13);
+  const cells = []; for (let y = 1; y < ROWS; y++) for (let x = 0; x < COLS; x++) cells.push([x, y]);
+  for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+  const grid = []; for (let y = 0; y < ROWS; y++) { grid.push([]); for (let x = 0; x < COLS; x++) grid[y].push({ t: y === 0 ? 'lane' : 'chip', hits: 0, v: Math.floor(r() * 4) }); }
+  const ores = st.qs.map((q, i) => { const [x, y] = cells[i]; grid[y][x] = { t: 'ore', oi: i, hits: 0 }; return { x, y, state: 'ore', tries: 0 }; });
+  const hp = st.hearts || 3;
+  run = { si, st, grid, ores, hp, maxHp: hp, streak: 0, gain: 0, replay: !!save.best[st.id], mult: 1 + .12 * si };
+  oreImgs[st.color] = oreImgs[st.color] || [0, 1, 2, 3].map(k => chipSprite(k * 31 + 7, st.color));
+  const pk = pickFor(lvl(save.xp).L); pickImg = pickSprite(pk.c); run.power = pk.p;
+  botImg = botSprite(st.color); botBlink = botSprite(st.color, true);
+  parts = []; floats = []; shake = 0; busy = false; cur = null;
+  show('mine'); fit();
+  bot.x = bot.tx = 0; bot.y = bot.ty = 0;
+  document.documentElement.style.setProperty('--c', st.color);
+  updHud(); renderOres(); brief(true);
+  requestAnimationFrame(loop);
+}
+function show(id) { screen = id; $('#home').hidden = id !== 'home'; $('#mine').hidden = id !== 'mine'; if (id === 'home') { document.documentElement.style.removeProperty('--c'); renderHome(); } window.scrollTo(0, 0); }
+function fit() {
+  if (screen !== 'mine') return;
+  const W = $('#stagebox').clientWidth - 8; const maxH = Math.max(220, innerHeight - 330);
+  S = Math.max(28, Math.floor(Math.min(W / COLS, maxH / ROWS)));
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.style.width = S * COLS + 'px'; cv.style.height = S * ROWS + 'px';
+  cv.width = S * COLS * dpr; cv.height = S * ROWS * dpr;
+}
+const ro = new ResizeObserver(() => fit()); ro.observe($('#stagebox'));
+function updHud() {
+  const st = run.st;
+  $('#hname').innerHTML = `${st.boss ? 'BOSS · ' : ''}${esc(st.name)}<small>${esc(st.topic)}${run.replay ? ' · replay (half XP)' : ''}</small>`;
+  $('#hhearts').innerHTML = Array.from({ length: run.maxHp }, (_, i) => HEART(i < run.hp)).join('');
+  $('#hhearts').setAttribute('aria-label', run.hp + ' of ' + run.maxHp + ' hearts');
+  const left = run.ores.filter(o => o.state !== 'mined').length;
+  $('#hores').textContent = `ORE ${run.ores.length - left}/${run.ores.length}`;
+  $('#hcombo').textContent = 'COMBO ×' + comboMult().toFixed(2).replace(/\.?0+$/, '');
+  $('#hxp').textContent = '+' + run.gain + ' XP';
+}
+function renderOres() {
+  $('#ores').innerHTML = run.ores.map((o, i) => `<button class="orechip ${o.state}" data-ore="${i}" ${o.state === 'mined' ? 'disabled' : ''} aria-label="Ore ${i + 1}, ${TYPE[run.st.qs[i].t]}${o.state === 'cracked' ? ', missed once' : ''}${o.state === 'mined' ? ', mined' : ''}">${i + 1} ${TAG[run.st.qs[i].t]}</button>`).join('');
+}
+const comboMult = () => 1 + .25 * Math.min(run.streak, 8);
+
+/* canvas loop */
+let lastBlink = 0;
+function loop(t) {
+  if (screen !== 'mine' || !run) return;
+  draw(t || 0);
+  requestAnimationFrame(loop);
+}
+function draw(t) {
+  const x = cx; x.setTransform(dpr, 0, 0, dpr, 0, 0); x.imageSmoothingEnabled = false;
+  const W = S * COLS, H = S * ROWS;
+  let ox = 0, oy = 0; if (shake > 0) { ox = (Math.random() - .5) * shake; oy = (Math.random() - .5) * shake; shake *= .85; if (shake < .5) shake = 0; }
+  x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
+  x.save(); x.translate(ox, oy);
+  // lane
+  x.fillStyle = '#0f3324'; x.fillRect(0, 0, W, S);
+  x.fillStyle = '#a8792a'; const th = Math.max(2, S / 16);
+  x.fillRect(0, S * .82, W, th); x.fillRect(0, S * .92, W, th);
+  for (let i = 0; i < COLS; i++) { x.fillStyle = '#e5b247'; x.fillRect(i * S + S * .45, S * .78, th * 2, th * 2); }
+  const g = run.grid;
+  for (let y = 1; y < ROWS; y++) for (let c = 0; c < COLS; c++) {
+    const b = g[y][c], px = c * S, py = y * S;
+    if (b.t === 'empty') { x.drawImage(SOCKET, px, py, S, S); continue; }
+    if (b.t === 'chip') {
+      if (!chipImgs[b.v]) chipImgs[b.v] = chipSprite(b.v * 97 + 5, null);
+      x.drawImage(chipImgs[b.v], px, py, S, S);
+      if (b.hits) x.drawImage(CRACK[Math.min(3, b.hits)], px, py, S, S);
+    } else if (b.t === 'ore') {
+      const o = run.ores[b.oi];
+      const pulse = RM ? .4 : .3 + .25 * Math.sin(t / 260 + b.oi);
+      x.globalAlpha = pulse; x.fillStyle = o.state === 'cracked' ? '#ff4f5e' : run.st.color; x.fillRect(px + 1, py + 1, S - 2, S - 2); x.globalAlpha = 1;
+      x.drawImage(oreImgs[run.st.color][b.oi % 4], px + S * .06, py + S * .06, S * .88, S * .88);
+      if (o.state === 'cracked') x.drawImage(CRACK[2], px, py, S, S);
+      x.fillStyle = '#000'; x.fillRect(px + S - S * .36, py + S - S * .3, S * .34, S * .26);
+      x.fillStyle = '#fff'; x.font = `${Math.max(13, Math.floor(S / 5))}px "Press Start 2P", monospace`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText(String(b.oi + 1), px + S - S * .19, py + S - S * .16);
+    }
+  }
+  if (hover && hover[1] > 0) { const b = g[hover[1]][hover[0]]; if (b.t !== 'empty') { x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(hover[0] * S + 1, hover[1] * S + 1, S - 2, S - 2); } }
+  // bot
+  bot.x += (bot.tx - bot.x) * .25; bot.y += (bot.ty - bot.y) * .25;
+  if (t - lastBlink > 3000) { bot.blink = 8; lastBlink = t; }
+  const bob = RM ? 0 : Math.sin(t / 300) * S * .03;
+  const bs = S * .8, bx = bot.x + S * .1, by = bot.y + S * .1 + bob;
+  x.drawImage(bot.blink-- > 0 ? botBlink : botImg, bx, by, bs, bs);
+  const ang = bot.sw > 0 ? (.9 - 2.2 * bot.sw) : -.5; if (bot.sw > 0) bot.sw = Math.max(0, bot.sw - .09);
+  x.save(); x.translate(bx + bs * .85, by + bs * .7); x.rotate(ang); x.drawImage(pickImg, -bs * .15, -bs * .62, bs * .6, bs * .6); x.restore();
+  // particles
+  parts = parts.filter(p => p.l > 0);
+  for (const p of parts) { p.x += p.vx; p.y += p.vy; p.vy += S * .012; p.l -= .025; x.globalAlpha = Math.max(0, p.l); x.fillStyle = p.c; x.fillRect(p.x, p.y, p.s, p.s); }
+  x.globalAlpha = 1;
+  floats = floats.filter(f => f.l > 0);
+  for (const f of floats) { f.y -= S * .015; f.l -= .012; x.globalAlpha = Math.min(1, f.l * 2); x.font = `${Math.max(13, Math.floor(S / 4.2))}px "Press Start 2P", monospace`; x.textAlign = 'center'; x.lineWidth = 4; x.strokeStyle = '#000'; x.strokeText(f.s, f.x, f.y); x.fillStyle = f.c; x.fillText(f.s, f.x, f.y); }
+  x.globalAlpha = 1;
+  x.restore();
+}
+function burst(c, r, col, n) { if (RM) n = Math.ceil(n / 3); for (let i = 0; i < n; i++) parts.push({ x: c * S + S / 2, y: r * S + S / 2, vx: (Math.random() - .5) * S * .16, vy: -Math.random() * S * .14, l: 1, c: col, s: Math.max(3, S / 9) }); }
+function moveBot(c, r) { bot.tx = Math.max(0, c * S - S * .55); bot.ty = (r - 1) * S + S * .25; }
+function cellAt(e) { const rc = cv.getBoundingClientRect(); const c = Math.floor((e.clientX - rc.left) / S), r = Math.floor((e.clientY - rc.top) / S); return (c >= 0 && c < COLS && r >= 0 && r < ROWS) ? [c, r] : null; }
+cv.addEventListener('pointermove', e => { hover = cellAt(e); const b = hover && hover[1] > 0 ? run.grid[hover[1]][hover[0]] : null; cv.style.cursor = b && b.t !== 'empty' ? 'pointer' : 'default'; });
+cv.addEventListener('pointerleave', () => { hover = null; });
+cv.addEventListener('click', e => { const h = cellAt(e); if (h) mineCell(h[0], h[1]); });
+function mineCell(c, r) {
+  if (busy || !run || r < 1) return;
+  const b = run.grid[r][c]; if (b.t === 'empty' || b.t === 'lane') return;
+  moveBot(c, r); bot.sw = 1;
+  if (b.t === 'chip') {
+    b.hits++; sfx.hit(); burst(c, r, '#4a5360', 4);
+    if (b.hits >= 4 - run.power) { run.grid[r][c] = { t: 'empty' }; sfx.brk(); burst(c, r, '#5d6875', 12); burst(c, r, '#e5b247', 4); }
+  } else if (b.t === 'ore') {
+    sfx.hit(); burst(c, r, run.st.color, 6); busy = true;
+    setTimeout(() => openQ(b.oi), 200);
+  }
+}
+
+/* ---------- questions ---------- */
+let cur = null, tvState = null, tvTimer = null;
+function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const linesOf = q => q.lines || [['Output', q.a]];
+function codeHTML(code, hl) { return `<div class="codebox"><pre class="code">${code.split('\n').map((l, i) => `<span class="${i === hl ? 'hl' : ''}"><i>${i + 1}</i>${esc(l) || ' '}</span>`).join('')}</pre></div>`; }
+function openQ(oi) {
+  const q = run.st.qs[oi];
+  cur = { oi, q, state: 'ask', sel: null, order: q.t === 'mc' ? shuffle(q.c.map((_, i) => i)) : null, ok: null, gained: 0 };
+  stopTv(); tvState = null;
+  renderQ(); $('#qov').hidden = false; $('#qp').scrollTop = 0;
+  const f = $('#qp').querySelector('input,select,.opt'); if (f) f.focus();
+}
+function renderQ() {
+  const { q, oi } = cur; const st = run.st; const done = cur.state === 'done';
+  let h = `<div class="qhead"><span class="tag" style="--c:${st.color}">ORE ${oi + 1}/${st.qs.length} · ${TYPE[q.t].toUpperCase()}</span><span class="hearts">${Array.from({ length: run.maxHp }, (_, i) => HEART(i < run.hp)).join('')}</span></div>`;
+  h += `<div class="src">From: ${esc(q.src || 'New')}</div>`;
+  h += `<div class="qtext">${fmt(q.q)}</div>`;
+  if (q.code) h += codeHTML(q.code, -1);
+  if (q.t === 'mc') {
+    h += '<div class="opts">' + cur.order.map((ci, k) => {
+      let cl = 'opt'; if (!done && cur.sel === ci) cl += ' sel';
+      if (done) { if (ci === 0) cl += ' right'; else if (cur.sel === ci) cl += ' wrong'; }
+      return `<button class="${cl}" data-opt="${ci}" ${done ? 'disabled' : ''}><span class="k">${k + 1}</span><span>${fmt(q.c[ci])}</span></button>`;
+    }).join('') + '</div>';
+  } else if (q.t === 'out') {
+    h += '<div class="small" style="margin-bottom:8px">Separate values with spaces. Commas are fine too.</div>';
+    h += linesOf(q).map((ln, i) => {
+      const v = cur.vals ? cur.vals[i] : ''; let cl = 'in', ex = '';
+      if (done) { const g = match(v, ln[1]); cl += g ? ' good' : ' badv'; if (!g) ex = `<div class="exp no">Answer: ${esc(ln[1].split('|')[0])}</div>`; }
+      return `<div class="outrow"><label for="o${i}">${esc(ln[0])}</label><div><input class="${cl}" id="o${i}" autocomplete="off" spellcheck="false" value="${esc(v)}" ${done ? 'disabled' : ''}>${ex}</div></div>`;
+    }).join('');
+  } else if (q.t === 'ar') {
+    h += '<div class="small" style="margin-bottom:8px">Newest frame on top, like the real stack.</div><div class="stack">';
+    h += q.rows.slice().reverse().map((row, ri) => {
+      const rIdx = q.rows.length - 1 - ri;
+      return `<div class="frame ${row.fixed ? 'fixed' : ''}" style="--c:${st.color}"><div class="who">${esc(row.ar)}<small>${esc(row.who)}</small></div>` +
+        q.cols.map(col => {
+          if (row.fixed) return `<div class="cell"><label>${esc(col.k)}</label><div class="fixv">${esc(row.fixed[col.k])}</div></div>`;
+          const id = `a${rIdx}_${col.k}`, v = cur.vals ? cur.vals[id] : '', ans = row.v[col.k];
+          let cl = 'in', ex = ''; if (done) { const g = col.o ? v === ans : match(v, ans); cl += g ? ' good' : ' badv'; if (!g) ex = `<div class="exp no">${esc(ans)}</div>`; }
+          const ctl = col.o ? `<select class="${cl}" id="${id}" ${done ? 'disabled' : ''}><option value="">?</option>${col.o.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+            : `<input class="${cl}" id="${id}" autocomplete="off" value="${esc(v)}" ${done ? 'disabled' : ''}>`;
+          return `<div class="cell"><label for="${id}">${esc(col.k)}</label>${ctl}${ex}</div>`;
+        }).join('') + '</div>';
+    }).join('') + '</div>';
+  }
+  if (!done) {
+    h += `<div class="acts"><button class="btn" id="bsubmit">Mine it</button><span class="warn" id="qwarn"></span></div>`;
+  } else {
+    const good = cur.ok;
+    h += `<div class="fb ${good ? 'good' : 'bad'}"><div class="big">${good ? 'ORE CRACKED! +' + cur.gained + ' XP' : run.hp > 0 ? 'MISS · −1 HEART' : 'MISS · OUT OF HEARTS'}</div>${good && cur.comboText ? `<div class="small">${esc(cur.comboText)}</div>` : ''}<div>${fmt(q.ex)}</div></div>`;
+    const names = q.tr ? (Array.isArray(q.tr) ? ['trace'] : Object.keys(q.tr)) : [];
+    h += `<div class="acts">${names.length ? `<button class="btn ghost" id="btrace">${tvState ? 'Hide trace' : 'Replay trace step by step'}</button>` : ''}<button class="btn" id="bcont">${good ? 'Continue' : run.hp > 0 ? 'Back to mining' : 'Continue'}</button></div>`;
+    if (tvState) h += '<div class="tv" id="tv"></div>';
+  }
+  $('#qp').style.setProperty('--c', st.color);
+  $('#qp').innerHTML = h;
+  if (tvState) renderTv();
+}
+const norm = s => String(s == null ? '' : s).toLowerCase().replace(/["'`]/g, '').replace(/[,;]/g, ' ').replace(/(\d)\.0+(?!\d)/g, '$1').replace(/\s*:\s*/g, ':').replace(/\s+/g, ' ').trim();
+const match = (v, ans) => String(ans).split('|').some(a => norm(a) === norm(v));
+function submit() {
+  const q = cur.q; let ok = true;
+  if (q.t === 'mc') { if (cur.sel == null) return warn('Pick an answer first.'); ok = cur.sel === 0; }
+  else if (q.t === 'out') {
+    const vals = linesOf(q).map((_, i) => $('#o' + i).value);
+    if (vals.some(v => !v.trim())) return warn('Fill every box first.');
+    cur.vals = vals; ok = linesOf(q).every((ln, i) => match(vals[i], ln[1]));
+  } else {
+    const vals = {}; let blank = false;
+    q.rows.forEach((row, ri) => { if (row.fixed) return; q.cols.forEach(col => { const id = `a${ri}_${col.k}`; const v = $('#' + id).value; vals[id] = v; if (!v.trim()) blank = true; if (col.o ? v !== row.v[col.k] : !match(v, row.v[col.k])) ok = false; }); });
+    if (blank) return warn('Fill every field first.');
+    cur.vals = vals;
+  }
+  cur.ok = ok; cur.state = 'done';
+  const o = run.ores[cur.oi]; o.tries++;
+  if (ok) {
+    const base = q.t === 'mc' ? 10 : q.t === 'ar' ? 22 : Math.min(30, 14 + 4 * (linesOf(q).length - 1));
+    const retry = o.tries > 1; const cm = retry ? 1 : comboMult();
+    let g = base * run.mult * cm * (retry ? .5 : 1) * (run.replay ? .5 : 1); g = Math.max(1, Math.round(g));
+    cur.gained = g; cur.comboText = retry ? 'Second try: half XP, combo reset.' : run.streak > 0 ? `Combo ×${cm.toFixed(2).replace(/\.?0+$/, '')} (${run.streak + 1} in a row)` : '';
+    run.streak = retry ? 0 : run.streak + 1;
+    sfx.ok(); gain(g);
+  } else {
+    run.hp--; run.streak = 0; o.state = 'cracked'; shake = RM ? 0 : 14; sfx.bad();
+  }
+  updHud(); renderOres(); renderQ();
+  const b = $('#bcont'); if (b) b.focus();
+}
+function warn(m) { const w = $('#qwarn'); if (w) w.textContent = m; }
+function closeQ() {
+  stopTv(); $('#qov').hidden = true; busy = false;
+  const o = run.ores[cur.oi], ok = cur.ok;
+  if (ok) {
+    o.state = 'mined'; run.grid[o.y][o.x] = { t: 'empty' };
+    sfx.brk(); setTimeout(sfx.coin, 120); burst(o.x, o.y, run.st.color, 22); burst(o.x, o.y, '#ffffff', 6);
+    floats.push({ x: o.x * S + S / 2, y: o.y * S + S / 2, s: '+' + cur.gained, c: '#ffe08a', l: 1.2 });
+    renderOres(); updHud();
+    if (run.ores.every(o => o.state === 'mined')) { busy = true; setTimeout(stageClear, 800); }
+  } else if (run.hp <= 0) { busy = true; setTimeout(gameOver, 300); }
+  cur = null; flushLevelUp();
+}
+
+/* ---------- trace viewer ---------- */
+function openTv() {
+  const q = cur.q; const names = Array.isArray(q.tr) ? ['trace'] : Object.keys(q.tr);
+  tvState = { names, name: names[0], i: 0, steps: null };
+  if (!Array.isArray(q.tr)) { const wrongIdx = linesOf(q).findIndex((ln, i) => cur.vals && !match(cur.vals[i], ln[1])); if (wrongIdx >= 0) { const lab = linesOf(q)[wrongIdx][0]; const n = names.find(n => n === lab) || names.find(n => n.startsWith(lab.slice(0, 1))); if (n) tvState.name = n; } }
+  loadTv();
+}
+function loadTv() { const q = cur.q; const steps = Array.isArray(q.tr) ? q.tr : q.tr[tvState.name]; tvState.steps = D.sim(q.code, steps); tvState.i = 0; }
+function stopTv() { if (tvTimer) { clearInterval(tvTimer); tvTimer = null; } }
+function renderTv() {
+  const el = $('#tv'); if (!el) return;
+  const s = tvState.steps[tvState.i], q = cur.q, n = tvState.steps.length;
+  const tabs = tvState.names.length > 1 ? `<div class="tabs">${tvState.names.map(nm => `<button data-tab="${esc(nm)}" class="${nm === tvState.name ? 'on' : ''}">${esc(nm)}</button>`).join('')}</div>` : '';
+  const frames = s.fr.slice().reverse().map((f, k) => `<div class="fr ${k === 0 ? 'top' : ''}" style="--c:${run.st.color}"><div class="ft">${esc(f.title)}</div>${f.vars.map(([nm, v]) => `<div class="vr ${s.ch.includes(f.id + '.' + nm) ? 'ch' : ''}"><span>${esc(nm)}</span><span>${esc(v)}</span></div>`).join('') || '<div class="vr"><span>(no locals)</span><span></span></div>'}</div>`).join('') || '<div class="small">(stack empty)</div>';
+  const out = s.out.map((o, k) => `<div class="${s.newOut && k === s.out.length - 1 ? 'new' : ''}">${esc(o)}</div>`).join('') || '<div class="small">(nothing printed yet)</div>';
+  el.innerHTML = `${tabs}<div class="tvgrid"><div>${codeHTML(q.code, s.line)}</div><div class="mem"><div class="lab">MEMORY · TOP OF STACK FIRST</div>${frames}<div class="con"><div class="lab">OUTPUT</div>${out}</div></div></div>
+   <div class="note"><b>Step ${tvState.i + 1}/${n}.</b> ${fmt(s.note || '')}</div>
+   <div class="ctrl"><button class="btn ghost" data-tv="first" aria-label="First step">|&lt;</button><button class="btn ghost" data-tv="prev">&lt; Back</button><button class="btn" data-tv="next">Step &gt;</button><button class="btn ghost" data-tv="play">${tvTimer ? 'Pause' : 'Auto-play'}</button></div>`;
+  const hl = el.querySelector('.hl'); if (hl) { const box = hl.closest('.codebox'); box.scrollTop = hl.offsetTop - box.clientHeight / 2; }
+}
+function tvGo(a) {
+  const n = tvState.steps.length;
+  if (a === 'next') tvState.i = Math.min(n - 1, tvState.i + 1);
+  if (a === 'prev') tvState.i = Math.max(0, tvState.i - 1);
+  if (a === 'first') tvState.i = 0;
+  if (a === 'play') { if (tvTimer) stopTv(); else { if (tvState.i >= n - 1) tvState.i = 0; tvTimer = setInterval(() => { if (tvState.i >= tvState.steps.length - 1) { stopTv(); renderTv(); return; } tvState.i++; sfx.step(); renderTv(); }, 1300); } }
+  if (a !== 'play') sfx.step();
+  renderTv();
+}
+
+/* ---------- popups ---------- */
+let pendingUp = null;
+function gain(g) { const before = lvl(save.xp).L; save.xp += g; run.gain += g; const after = lvl(save.xp).L; if (after > before) pendingUp = after; persist(); }
+function flushLevelUp() {
+  if (!pendingUp || !$('#qov').hidden) return;
+  const L = pendingUp; pendingUp = null; const pk = PICKS.find(p => p.lv === L);
+  if (run) { const p = pickFor(L); pickImg = pickSprite(p.c); run.power = p.p; }
+  $('#lp').innerHTML = `<h3 class="px">LEVEL UP!</h3><canvas id="lvbot" width="64" height="64"></canvas><div class="seg" style="color:var(--ok)">Lv ${L} · ${esc(rank(L))}</div>${pk ? `<p>New tool unlocked: <b>${esc(pk.n)}</b>. Junk chips break faster.</p>` : `<p>Rank up. Next new pick: ${esc((PICKS.find(p => p.lv > L) || { n: 'none left' }).n)}${PICKS.find(p => p.lv > L) ? ' at Lv ' + PICKS.find(p => p.lv > L).lv : ''}.</p>`}<div class="acts" style="justify-content:center"><button class="btn" id="blvok">Keep mining</button></div>`;
+  $('#lvup').hidden = false; drawBot($('#lvbot')); sfx.up(); $('#blvok').focus();
+}
+function pop(html) { $('#pp').style.setProperty('--c', run ? run.st.color : 'var(--gold)'); $('#pp').innerHTML = html; $('#pov').hidden = false; const b = $('#pp').querySelector('.btn'); if (b) b.focus(); }
+function closePop() { $('#pov').hidden = true; }
+function brief(first) {
+  const st = run.st;
+  pop(`<h3 class="px">${first ? 'DATA SHEET · ' : ''}${esc(st.name)}</h3><div class="small" style="margin-bottom:10px">${esc(st.topic)} · ${st.qs.length} ores · ${run.maxHp} hearts</div><div class="brief"><ul>${st.brief.map(b => `<li>${fmt(b)}</li>`).join('')}</ul></div><div class="acts"><button class="btn" data-act="closepop">${first ? 'Start mining' : 'Back to mining'}</button></div>`);
+}
+function stageClear() {
+  const lost = run.maxHp - run.hp; const stars = lost === 0 ? 3 : lost === 1 ? 2 : 1;
+  const prev = save.best[run.st.id] || 0;
+  const bonus = Math.round((40 + 20 * stars) * run.mult * (run.replay ? .5 : 1));
+  gain(bonus); save.best[run.st.id] = Math.max(prev, stars); persist(); sfx.clear();
+  const next = run.si + 1 < ST.length ? run.si + 1 : null;
+  pop(`<h3 class="px center">CHUNK CLEARED</h3><div class="center small">${esc(run.st.name)}</div><div class="bigstars">${[1, 2, 3].map(k => STAR(k <= stars)).join('')}</div>
+    <div class="tally"><span>Ore XP</span><span>+${run.gain - bonus}</span><span>Clear bonus (${stars} star${stars > 1 ? 's' : ''})</span><span>+${bonus}</span><span>Total this run</span><span>+${run.gain}</span>${stars > prev ? `<span>New best</span><span>${stars} star${stars > 1 ? 's' : ''}</span>` : ''}</div>
+    <p class="center small">${stars < 3 ? 'Replay with no hearts lost for 3 stars.' : 'Flawless. Every ore on the first swing.'}</p>
+    <div class="acts" style="justify-content:center"><button class="btn ghost" data-act="tower">Tower</button><button class="btn ghost" data-act="retry">Replay</button>${next !== null && unlocked(next) ? `<button class="btn" data-act="next">Next: ${esc(ST[next].name)}</button>` : ''}</div>`);
+  flushLevelUp();
+}
+function gameOver() {
+  sfx.dead();
+  pop(`<div class="seg">SEGMENTATION FAULT</div><p class="center small">(core dumped) · ${esc(run.st.name)}</p><p class="center">You ran out of hearts. XP you earned this run is kept. Retry the chunk: the ore moves around, and you know the traps now.</p><div class="acts" style="justify-content:center"><button class="btn ghost" data-act="tower">Tower</button><button class="btn red" data-act="retry">Retry chunk</button></div>`);
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.stage) { sfx.click(); startStage(+t.dataset.stage); return; }
+  if (t.dataset.ore) { const o = run.ores[+t.dataset.ore]; mineCell(o.x, o.y); return; }
+  if (t.dataset.opt && cur && cur.state === 'ask') { cur.sel = +t.dataset.opt; sfx.click(); renderQ(); const b = $(`[data-opt="${cur.sel}"]`); if (b) b.focus(); return; }
+  if (t.dataset.tab) { stopTv(); tvState.name = t.dataset.tab; loadTv(); renderTv(); return; }
+  if (t.dataset.tv) { tvGo(t.dataset.tv); return; }
+  const a = t.dataset.act || t.id;
+  if (a === 'bsubmit') submit();
+  else if (a === 'bcont') closeQ();
+  else if (a === 'btrace') { if (tvState) { stopTv(); tvState = null; } else openTv(); renderQ(); const tv = $('#tv'); if (tv) tv.scrollIntoView({ block: 'nearest' }); }
+  else if (a === 'closepop') { closePop(); sfx.click(); }
+  else if (a === 'tower') { closePop(); run = null; show('home'); }
+  else if (a === 'retry') { closePop(); const si = run.si; startStage(si); }
+  else if (a === 'next') { closePop(); startStage(run.si + 1); }
+  else if (a === 'blvok') { $('#lvup').hidden = true; sfx.click(); }
+  else if (a === 'bbrief') { sfx.click(); brief(false); }
+  else if (a === 'bexit') { pop(`<h3 class="px">LEAVE THIS CHUNK?</h3><p>XP already earned is kept, but the chunk is not cleared.</p><div class="acts"><button class="btn" data-act="closepop">Keep mining</button><button class="btn ghost" data-act="tower">Leave</button></div>`); }
+  else if (a === 'bsound') { save.sound = !save.sound; persist(); renderHome(); if (save.sound) sfx.click(); }
+  else if (a === 'ball') { if (!save.all) { pop(`<h3 class="px">UNLOCK ALL CHUNKS?</h3><p>Good for cramming one topic before the final. You can still earn every star in order.</p><div class="acts"><button class="btn" data-act="doall">Unlock all</button><button class="btn ghost" data-act="closepop">Cancel</button></div>`); } }
+  else if (a === 'doall') { save.all = true; persist(); closePop(); renderHome(); }
+  else if (a === 'breset') { pop(`<h3 class="px">RESET PROGRESS?</h3><p>This wipes your XP, level and stars in this browser. It cannot be undone.</p><div class="acts"><button class="btn red" data-act="doreset">Wipe save</button><button class="btn ghost" data-act="closepop">Cancel</button></div>`); }
+  else if (a === 'doreset') { save = { xp: 0, best: {}, sound: save.sound, all: false }; persist(); closePop(); renderHome(); }
+});
+document.addEventListener('keydown', e => {
+  if (!$('#lvup').hidden && e.key === 'Enter') { e.preventDefault(); $('#lvup').hidden = true; return; }
+  if (cur && !$('#qov').hidden) {
+    if (cur.state === 'ask' && cur.q.t === 'mc' && /^[1-9]$/.test(e.key)) { const ci = cur.order[+e.key - 1]; if (ci != null) { cur.sel = ci; renderQ(); } return; }
+    if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (cur.state === 'ask') submit(); else closeQ(); return; }
+    if (tvState && cur.state === 'done' && e.target.tagName !== 'INPUT') { if (e.key === 'ArrowRight') { e.preventDefault(); tvGo('next'); } if (e.key === 'ArrowLeft') { e.preventDefault(); tvGo('prev'); } }
+  }
+});
+addEventListener('resize', fit);
+
+/* ---------- boot ---------- */
+const H = window.claude && window.claude.hot;
+if (H && H.snapshot) H.snapshot(() => ({ save }));
+const boot = d => { if (d && d.save) save = Object.assign(save, d.save); else load(); show('home'); };
+if (H && H.ready) H.ready(boot); else boot((H && H.data) || {});
+})();
+</script>
